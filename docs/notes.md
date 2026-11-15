@@ -1,7 +1,10 @@
 # 隙间(XiJian) 开发笔记
 
 > 这是开发过程中**有意保留的口径笔记**：哪些做了、哪些没做、为什么、之后接谁做。
-> 与 `Dev. Function List功能清单v2.md` 配套——v2 是规范（要做什么），notes 是工程现实（实际做了什么、留了什么）。
+>
+> **本文档是历史流水，会记录已经删掉的做法**（早期 Core / DevKit / 剧情系统等）。那是决策依据，不是当前状态——判断「现在是什么样」以 [功能清单.md](功能清单.md)、[Dev.md](Dev.md)、[macapp.md](macapp.md) 和代码为准。
+>
+> 历史上的 `Dev. Function List功能清单v2.md` 已由 `功能清单.md` 取代（2026-11-15 重写，内容全部改为当前 macapp 现状）。
 
 ---
 
@@ -1661,8 +1664,47 @@ hermes，dashboard 跟着这个端口走。`HermesCommandRunner.findFreePort()` 
 - 聊天：`hermes -p <profile> chat -q "..." --oneshot`（以前写的
   `gateway start --profile X --message Y --once`，Hermes 没这条命令）。
 
-### 还没做的
+### 这批命令接到界面上了
 
-- 代理（用户自己有梯子时的 `HTTP_PROXY` / `HTTPS_PROXY`）还没进界面。
-- 这批命令接到界面上了：侧边栏多了「运维」页，每条命令一个按钮，跑完把
-  输出摊开（可选中复制）。
+侧边栏多了「运维」页，每条命令一个按钮，跑完把输出摊开（可选中复制）。
+
+---
+
+## 2026-11-15 · 代理进界面（补记：上文「还没做的」已完成）
+
+上一节末尾写的「代理（用户自己有梯子时的 `HTTP_PROXY` / `HTTPS_PROXY`）还没进
+界面」已经过时，实际在 commit `c7fce3f`（代理进界面：用户自己的梯子也能用上）
+就做完了，`7141360` 补了三语文案。
+
+- `CNNetworkView` 加了代理地址输入框，提示「自己有梯子的时候填这里，Hermes 的
+  子进程会带上这个代理。本机的地址不走代理。改完要重启网关才生效」。
+- `AppLifecycleManager` 把代理环境变量注入给 Hermes 子进程。
+- `CNNetworkAdapter` 相应改造。
+- `Tests/CNProxyTests.swift` 3 个用例。
+
+**注意「改完要重启网关才生效」**——环境变量是进程启动时注入的，热重启不生效。
+
+---
+
+## 2026-11-15 · 文档按当前代码重写
+
+文档里长期混着早期 Core / DevKit / 剧情系统（Galgame）那一套，与现在的代码完全
+对不上——`docs/README.md` 有一半链接指向早就不存在的文件，`Dev.md`／`macapp.md`／
+`MCP.md`／`维护教程.md`／功能清单全是旧架构描述。这次按真实代码重写：
+
+| 文档 | 处理 |
+|---|---|
+| `docs/README.md` | 重写文档地图，删掉全部死链 |
+| `docs/Dev.md` | 重写：真实目录树、三个 target 的分层理由、Service 清单、命令表 |
+| `docs/macapp.md` | 重写：15 个侧边栏页签、各 Service 职责、三语本地化的坑 |
+| `docs/MCP.md` | 重写：现在是管理 `~/.hermes/mcp.json`，不是实现 MCP 服务端 |
+| `docs/维护教程.md` | 重写：隙间动/不动的文件清单、配置键、改代码的规矩、文档同步地图 |
+| `docs/Dev. Function List功能清单v2.md` | 删除，由新的 `docs/功能清单.md` 取代 |
+| `docs/功能清单.md` | 新建：19 项功能逐条标状态 + 实现 + 对应测试 |
+
+`notes.md` 本身**保留原样**——它是历史流水，记录决策依据有价值；只在头部加一句
+说明它是历史、不代表当前状态。
+
+**核实过的数据**：51 个 Sources swift + 19 个 Tests swift（108 个测试用例，README
+里写的 94 已过时）、3 个 target、15 个侧边栏页签、`~/.hermes/` 下实际被碰的
+11 个路径。
