@@ -1317,6 +1317,53 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · 屏幕感知、应急快捷键、角色形象管理、devkit 入口修复
+
+**屏幕感知（README「未实现」清单里的一项）**
+
+- `macapp/Sources/Services/ScreenPerception.swift`：`SCScreenshotManager` 抓主屏 PNG
+  （macOS 14+，部署目标正好是 14.0），按 OAI 视觉格式（`text` + `image_url` 的
+  data URL）请求 `/v1/multimodal/completions`，返回模型描述。
+- 对话页「看屏幕」按钮：描述写进输入框，用户确认后再发送；抓不到时提示
+  「屏幕录制」权限。
+- 服务端 `routes/multimodal.py`：未指定 `model` 时自动挑已注册的多模态模型
+  （优先 `loaded=True`），原来硬编码 `stub-multimodal` 只会命中 mock。
+
+**应急快捷键（A5.2 客户端那一半，规格里明确标 TODO）**
+
+- `macapp/Sources/AppKit/SafetyStopHotkey.swift`：Carbon `RegisterEventHotKey`
+  注册系统级 ⌃⌥⌘Q（不需要辅助功能权限），触发 `POST /v1/xijian/mcp/safety_stop`，
+  弹「清理并恢复 / 保持冻结」，分别回写 confirm / cancel。菜单栏也加了入口。
+- 服务端状态机与 lockout 语义沿用现有实现，没有改动。
+
+**角色形象与声音管理（A3.1 的客户端）**
+
+- 角色详情页新增「形象与声音」：绑定多套 3D 模型、切换启用、删除、管理声音样本、
+  显示动作库。
+- 预览只渲染 `USDZ / SCN / DAE` 与立绘图片（SceneKit）。VRM / GLB 明确提示
+  需要外部转成 USDZ，不用自绘占位冒充 3D。
+
+**devkit 入口修复**
+
+`core/pyproject.toml` 的 `xijian-devkit = "xijian_api.devkit.main:main"` 指向不存在的
+模块（devkit 早已是仓库顶层独立包），装完就 `ModuleNotFoundError`；同文件的
+`xijian_api.devkit.ui` package-data 与 PyInstaller spec 的 devkit UI datas 同样是空指向。
+三处删掉，`AGENTS.md` 的入口说明改成 `devkit/app.py` + `build-devkit.sh`。
+
+**许可证**
+
+本轮只用了 Apple 系统框架（SceneKit、ScreenCaptureKit、Carbon HIToolbox、
+UniformTypeIdentifiers）与标准库，没有新增第三方依赖，MIT 许可范围没有被改变；
+`NOTICE` 里的 DiffSinger（Apache-2.0）、MLX（MIT）、py7zr（LGPL）等既有条目不受影响。
+
+**验证**
+
+- core：`2354 passed`（随后新增屏幕感知路由默认模型，跑全量再确认）
+- macapp：`207 tests, 0 failures`（含新增的 ScreenPerception / 角色资源 / 快捷键代码编译）
+- devkit：`207 passed`
+
+---
+
 ## 2026-12-09 · A3.1 角色资源路由、通话真实回复、音频远程后端回退
 
 **A3.1 角色资源 HTTP 路由**
