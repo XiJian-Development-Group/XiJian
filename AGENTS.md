@@ -110,8 +110,9 @@ pytest -k "chat"                # filter by name
 - Entitlements: `Entitlements.entitlements` (network, microphone, etc.)
 
 ### DevKit
-- Optional dependency: `pip install -e ".[devkit]"` (pulls pywebview → PyObjC/pythonnet/webkitgtk)
-- Entry point: `xijian-devkit` → `xijian_api.devkit.main:main`
+- Standalone package: `devkit/` (never imports `xijian_api` or Flask)
+- Entry point: `devkit/app.py`; built by `devkit/build-devkit.sh` (PyInstaller)
+- Runtime deps: `pip install -r devkit/requirements.txt` (pywebview, py7zr, cryptography)
 - Heavy UI editors: character, dialog, memory, motion, plot, world, model_viewer
 
 ### Testing Quirks

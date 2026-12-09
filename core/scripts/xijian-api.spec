@@ -101,11 +101,6 @@ hiddenimports = sorted(set(hiddenimports))
 # ---------------------------------------------------------------------------
 datas = []
 
-# DevKit UI 资源（HTML/JS/CSS）
-devkit_ui = CORE_DIR / "xijian_api" / "devkit" / "ui"
-if devkit_ui.is_dir():
-    datas.append((str(devkit_ui), "xijian_api/devkit/ui"))
-
 # ---------------------------------------------------------------------------
 # 二进制文件
 # ---------------------------------------------------------------------------

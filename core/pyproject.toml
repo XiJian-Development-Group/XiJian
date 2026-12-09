@@ -45,14 +45,6 @@ all = [
   "xijian-api[devkit,test,build]",
 ]
 
-[project.scripts]
-# Launches the standalone Developer Kit window (Pywebview).  Invoked
-# from the 主程序 → 我的 → 开发者工具 → 打开独立窗口 flow documented
-# in C0 of v2.2.
-# 启动独立的开发者工具窗口（Pywebview）。从 v2.2 的 C0 中记录的
-# 主程序 → 我的 → 开发者工具 → 打开独立窗口 流程调用。
-xijian-devkit = "xijian_api.devkit.main:main"
-
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
@@ -60,13 +52,6 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["xijian_api*"]
-
-[tool.setuptools.package-data]
-# Ship the DevKit UI assets inside the wheel so the window can be
-# opened without bundling extra files alongside the wheel.
-# 将开发者工具 UI 资源打包进 wheel，这样无需在 wheel 旁额外捆绑文件
-# 即可打开窗口。
-"xijian_api.devkit.ui" = ["*.html", "*.js", "*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
