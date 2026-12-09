@@ -34,6 +34,31 @@ from xijian_api.utils.params import (
 bp = Blueprint("multimodal", __name__)
 
 
+def _default_multimodal_model() -> str:
+    """没指定模型时，挑第一个已注册的多模态模型；都没有就退回 ``stub-multimodal``。"""
+    from flask import current_app
+
+    config = None
+    try:
+        config = current_app.config.get("XIJIAN_CONFIG")
+    except RuntimeError:
+        config = None
+    if config is not None:
+        entries = config.models_of_type("multimodal")
+        for entry in entries:
+            if entry.loaded:
+                return entry.id
+        if entries:
+            return entries[0].id
+    from xijian_api.stubs import state as stubs_state
+
+    dynamic = [rec for rec in stubs_state.ai_models.values()
+               if rec.get("type") == "multimodal"]
+    if dynamic:
+        return dynamic[0].get("name") or "stub-multimodal"
+    return "stub-multimodal"
+
+
 @bp.post("/v1/multimodal/completions")
 def multimodal_completions():
     """Multimodal understanding endpoint (sync or streaming).
@@ -72,7 +97,7 @@ def multimodal_completions():
             code="invalid_messages",
             param="messages",
         )
-    model = payload.get("model", "stub-multimodal")
+    model = payload.get("model") or _default_multimodal_model()
     temperature = parse_float(payload.get("temperature"), "temperature", 0.7)
     top_p = parse_float(payload.get("top_p"), "top_p", 1.0)
     max_tokens = parse_int_optional(payload.get("max_tokens"), "max_tokens")

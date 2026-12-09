@@ -10700,6 +10700,134 @@
           }
         }
       }
+    },
+    "看屏幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look at screen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面を見る"
+          }
+        }
+      }
+    },
+    "截图并让角色看到当前屏幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture the screen and let the character see it"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面を撮ってキャラクターに見せる"
+          }
+        }
+      }
+    },
+    "用两三句话描述这张屏幕截图：我在做什么，界面里有什么。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In two or three sentences, describe this screenshot: what am I doing, what is on screen."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスクリーンショットを2〜3文で説明してください：何をしているか、画面に何があるか。"
+          }
+        }
+      }
+    },
+    "（我看到的屏幕：%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(What I see on screen: %@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（画面に見えているもの：%@）"
+          }
+        }
+      }
+    },
+    "没有找到可用的显示器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No display found"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用できるディスプレイがありません"
+          }
+        }
+      }
+    },
+    "屏幕截图编码失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to encode the screenshot"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリーンショットの変換に失敗しました"
+          }
+        }
+      }
+    },
+    "模型没有返回内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model returned nothing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルから内容が返りませんでした"
+          }
+        }
+      }
+    },
+    "抓取屏幕失败：%@（请检查「屏幕录制」权限）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen capture failed: %@ (check Screen Recording permission)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面の取得に失敗しました：%@（画面収録の権限を確認してください）"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

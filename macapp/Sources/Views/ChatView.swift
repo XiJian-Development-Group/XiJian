@@ -14,6 +14,8 @@ struct ChatView: View {
     @State private var showCallPicker = false
     @State private var showCallSheet = false
     @State private var voiceCallVM: VoiceCallViewModel?
+    // A8 屏幕感知
+    @State private var isPerceiving = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -110,6 +112,19 @@ struct ChatView: View {
             }
 
             Spacer()
+
+            // 屏幕感知：抓一张当前屏幕，让多模态模型描述后放进输入框
+            Button {
+                Task { await perceiveScreen() }
+            } label: {
+                if isPerceiving {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Label(loc("看屏幕"), systemImage: "rectangle.dashed.badge.record")
+                }
+            }
+            .disabled(!coreIsRunning || isPerceiving)
+            .help(loc("截图并让角色看到当前屏幕"))
 
             // A6 实时通话入口（拨出：选角色 → 建通话 → 响铃 → 接通）
             Button {
@@ -241,6 +256,32 @@ struct ChatView: View {
     }
 
     // MARK: 发送
+
+    /// A8 屏幕感知：截图 → 多模态描述 → 写进输入框（用户确认后再发送）。
+    private func perceiveScreen() async {
+        guard let client = core.makeClient() else {
+            errorMessage = loc("Core 未运行")
+            showError = true
+            return
+        }
+        isPerceiving = true
+        defer { isPerceiving = false }
+        do {
+            let description = try await ScreenPerception.shared.describe(
+                question: loc("用两三句话描述这张屏幕截图：我在做什么，界面里有什么。"),
+                client: client
+            )
+            let block = loc("（我看到的屏幕：%@）", description)
+            if inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                inputText = block + "\n"
+            } else {
+                inputText += "\n" + block + "\n"
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            showError = true
+        }
+    }
 
     private func send() async {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
