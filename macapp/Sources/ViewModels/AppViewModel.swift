@@ -15,6 +15,7 @@ public final class AppViewModel {
         case inbox = "收件箱"
         case characters = "角色"
         case worlds = "世界"
+        case desktop = "桌面"
         case packs = "资源包"
         case memory = "记忆"
         case settings = "设置"
@@ -29,6 +30,7 @@ public final class AppViewModel {
             case .inbox: return loc("收件箱")
             case .characters: return loc("角色")
             case .worlds: return loc("世界")
+            case .desktop: return loc("桌面")
             case .packs: return loc("资源包")
             case .memory: return loc("记忆")
             case .settings: return loc("设置")
@@ -42,6 +44,7 @@ public final class AppViewModel {
             case .inbox: return "tray.full"
             case .characters: return "person.2"
             case .worlds: return "globe.asia.australia"
+            case .desktop: return "desktopcomputer"
             case .packs: return "shippingbox"
             case .memory: return "brain.head.profile"
             case .settings: return "gearshape"

@@ -6,6 +6,9 @@ import Observation
 @MainActor
 final class ChatViewModel {
 
+    /// 全局共享实例（Touch Bar 的新会话 / 停止生成按钮需要访问同一个对象）
+    static let shared = ChatViewModel()
+
     // MARK: 状态
 
     /// 当前会话消息

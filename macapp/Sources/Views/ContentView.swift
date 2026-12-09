@@ -8,7 +8,7 @@ public struct ContentView: View {
     @Environment(ThemeSettings.self) private var theme
     @Environment(UserProfileSettings.self) private var profile
     @State private var appVM = AppViewModel.shared
-    @State private var chatVM = ChatViewModel()
+    @State private var chatVM = ChatViewModel.shared
     @State private var characterVM = CharacterViewModel()
     @State private var worldVM = WorldViewModel()
     @State private var memoryVM = MemoryViewModel()
@@ -89,6 +89,8 @@ public struct ContentView: View {
             CharacterListView(viewModel: characterVM)
         case .worlds:
             WorldListView(viewModel: worldVM)
+        case .desktop:
+            DesktopView()
         case .packs:
             PackListView(viewModel: packVM)
         case .memory:

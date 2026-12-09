@@ -47,6 +47,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // A7：注册通知类别（接受 / 拒绝）并接管通知点击
         registerInitiatedNotificationCategory()
 
+        // B：Touch Bar（仅带 Touch Bar 的机型可见）
+        AppDelegateBridge.logHandler = { AppDelegate.showLogsAction() }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { note in
+            if let window = note.object as? NSWindow {
+                TouchBarController.shared.attach(to: window)
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didUpdateNotification, object: nil, queue: .main
+        ) { _ in
+            TouchBarController.shared.refresh()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            if let window = NSApp.windows.first(where: { $0.isVisible }) ?? NSApp.windows.first {
+                TouchBarController.shared.attach(to: window)
+            }
+        }
+
         // Set up menu bar item
         setupStatusItem()
 
@@ -58,11 +78,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Task {
             await coreManager.startCore()
             attachInitiatedCenter()
+            attachDesktopCenter()
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         // 应用退出时同步停止 Core 子进程（异步任务不会等待）
+        DesktopPetCenter.shared.detach()
         coreManager.stopCoreSync()
         AppPermissions.shared.stopBackgroundActivity()
     }
@@ -140,6 +162,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         InitiatedActionCenter.shared.attach(baseURL: info.baseURL, token: info.token)
     }
 
+    /// A8：桌宠与动态壁纸中枢（Core 未运行时跳过）
+    private func attachDesktopCenter() {
+        guard let info = coreManager.connectionInfo else { return }
+        DesktopPetCenter.shared.attach(baseURL: info.baseURL, token: info.token)
+    }
+
     /// 前台也显示横幅（否则 App 在前台时通知静默）
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
@@ -187,6 +215,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         Task {
             await coreManager.restartCore()
             attachInitiatedCenter()
+            attachDesktopCenter()
         }
     }
 
