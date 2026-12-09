@@ -1317,6 +1317,55 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · A3.1 角色资源路由、通话真实回复、音频远程后端回退
+
+**A3.1 角色资源 HTTP 路由**
+
+存根层（`stubs/characters.py`）这套表一直有完整 CRUD，但没有任何路由，US-A3.1-01
+「同一角色绑定多个 3D 模型版本并切换」在客户端根本做不到。补上：
+
+- `/v1/xijian/characters/<id>/models`（GET/POST）+ `/models/<mid>`（GET/PATCH/DELETE）
+  + `/models/<mid>/activate`；`activate` 走存根层的「唯一激活」语义。
+- 同类 `/motions`、`/voices`、`/handwritings` 的列表与创建、删除。
+- `/generation-references` 暴露跨模态一致性参考（姿势图 / 动作片段 / 声音样本 / 贴图）。
+- 角色不存在时统一 404；`kind` 非法（非 vrm/fbx/glb/sprite）返回 400。
+
+**A6 通话回复接到聊天管线**
+
+`voice_calls.set_reply_handler` 从来没有调用方，所以每一通电话角色都只回
+「（通话循环框架已就绪：请注册回复处理器以获得真实回复。）」。现在
+`voice_calls._generate_reply` 在无自定义处理器时调用
+`xijian_api.app.default_voice_reply`：压一个 app_context，用通话记录的
+`dialogue_context` 组织消息，走 `stubs.chat.complete`（带 `character_id`，人设与
+记忆召回生效），取第一条 choice 的文本。模型选择优先已加载的 chat 模型。
+
+原来的 `test_default_reply_fallback` 断言的是占位文案，改成两条：
+`test_reply_comes_from_chat_pipeline`（默认走管线）与
+`test_fallback_when_chat_pipeline_unavailable`（管线不可用时仍回落占位）。
+
+**TTS / STT 回退到应用内配置的远程后端**
+
+配置里的 `[backends.tts]` / `[backends.stt]` 默认只有 mlx → gguf，而应用内「AI 后端配置」
+写的 `state.ai_backends` 只服务聊天（动态模型解析）。结果是配了 OpenAI 兼容端点的用户
+能聊天、听不到声音。`stubs/audio.py` 增加 `_dynamic_remote_backend(task)`：配置链抛
+`BackendUnavailable` 时，取默认远程后端的 base_url / Keychain 密钥构造 openai 后端，
+模型名读设置里的 `tts_model` / `stt_model`（缺省 `tts-1` / `whisper-1`）。
+
+**验证**
+
+- core：`2354 passed`（新增 8 条：角色资源 5 条、音频回退 3 条，另加两条通话回复用例）
+- devkit：`207 passed`（本轮未改）
+- macapp：`207 tests, 0 failures`（本轮未改）
+
+**没动的与原因**
+
+- 歌唱（DiffSinger）、3D 模型渲染、屏幕感知：见下一节，本轮不碰。
+- `core/pyproject.toml` 的 `xijian-devkit` 入口指向不存在的 `xijian_api.devkit.main`；
+  devkit 已是仓库顶层独立包。已确认 `xijian-devkit --help` 会 ModuleNotFoundError，
+  单独修（涉及打包入口，不与业务改动混在一起）。
+
+---
+
 ## 2026-12-09 · 回到 macapp v1.0.0 基准，补齐 A7 客户端与 A5.2 执行循环
 
 **基准**：分支 `rebuild/from-macapp-v1.0.0`，从 tag `macapp@v1.0.0`（ac09da5）起。目的：按

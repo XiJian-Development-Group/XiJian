@@ -462,14 +462,24 @@ def clear_barge_in(call_id: str) -> dict:
 def _generate_reply(call_id: str, user_text: str) -> str:
     """Produce the assistant reply text for a turn.
 
-    可插拔：默认回显占位；注册 :func:`set_reply_handler` 后走真实
-    "AI 模块"（聊天管线 / 后端）。
+    优先级：显式注册的 :func:`set_reply_handler` → 聊天管线适配器
+    （:func:`xijian_api.app.default_voice_reply`）→ 占位文案。
+    任何一层失败都不抛出，通话必须能继续。
     """
     if _reply_handler is not None:
         try:
             return _reply_handler(call_id, user_text)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning("reply handler failed: %s", exc)
+    try:
+        # 延迟导入：app 模块在导入期会反过来加载本存根。
+        from xijian_api.app import default_voice_reply
+
+        reply = default_voice_reply(call_id, user_text)
+        if reply:
+            return reply
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.warning("chat pipeline reply failed: %s", exc)
     return DEFAULT_FALLBACK_REPLY
 
 

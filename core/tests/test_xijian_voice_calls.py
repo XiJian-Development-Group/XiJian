@@ -261,7 +261,18 @@ class TestCallLoop:
         events = vc_stub.list_events(active_call, kind=vc_stub.KIND_BARGE_IN)
         assert events and events[-1]["payload"]["active"] is True
 
-    def test_default_reply_fallback(self, active_call, monkeypatch):
+    def test_reply_comes_from_chat_pipeline(self, active_call, monkeypatch):
+        """未注册自定义处理器时，回复走聊天管线，而不是占位文案。"""
+        monkeypatch.setattr("xijian_api.stubs.audio.synth", lambda *a, **k: b"x")
+        out = vc_stub.submit_user_speech(active_call, text="hi", synchronous=True)
+        assert out["reply"]
+        assert out["reply"] != vc_stub.DEFAULT_FALLBACK_REPLY
+
+    def test_fallback_when_chat_pipeline_unavailable(self, active_call, monkeypatch):
+        """聊天管线不可用时仍返回占位文案，通话不中断。"""
+        import xijian_api.app as app_module
+
+        monkeypatch.setattr(app_module, "default_voice_reply", lambda *a, **k: None)
         monkeypatch.setattr("xijian_api.stubs.audio.synth", lambda *a, **k: b"x")
         out = vc_stub.submit_user_speech(active_call, text="hi", synchronous=True)
         assert out["reply"] == vc_stub.DEFAULT_FALLBACK_REPLY

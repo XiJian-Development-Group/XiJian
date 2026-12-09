@@ -198,6 +198,9 @@ def create_app(*, testing: bool = False, config: Config | None = None) -> Flask:
     # 注册路由（根路由 + 每个能干净导入的可选模块）。
     register_routes(app)
 
+    global _VOICE_APP
+    _VOICE_APP = app
+
     _LOGGER.info(
         "xijian_api app created (testing=%s, dev=%s)",
         config.testing,
@@ -865,6 +868,67 @@ def _run(args: argparse.Namespace, log_file: Optional[str]) -> int:
         )
         return 1
     return 0
+
+
+
+
+# ---------------------------------------------------------------------------
+# A6 通话回复 — 聊天管线适配器
+# ---------------------------------------------------------------------------
+
+#: 最近一次创建的应用。通话回复线程没有 Flask 上下文，靠它压 app_context。
+_VOICE_APP: Flask | None = None
+
+
+def default_voice_reply(call_id: str, user_text: str) -> str | None:
+    """按聊天管线生成一通电话里的一句回复（US-A6-01）。
+
+    由 :mod:`xijian_api.stubs.voice_calls` 在未注册自定义处理器时调用。
+    没有活跃应用时返回 ``None``（调用方回退到占位文案）。
+    """
+    app = _VOICE_APP
+    if app is None:
+        return None
+    from xijian_api.stubs import chat as chat_stub
+    from xijian_api.stubs import voice_calls as vc_stub
+
+    with app.app_context():
+        record = vc_stub.get_call(call_id) or {}
+        character_id = record.get("character_id")
+        history = list(record.get("dialogue_context") or [])
+        messages = [
+            {"role": item.get("role", "user"), "content": item.get("text", "")}
+            for item in history
+            if item.get("text")
+        ]
+        if not messages or messages[-1].get("content") != user_text:
+            messages.append({"role": "user", "content": user_text})
+        xijian: dict = {"recall": {"enabled": True}}
+        if character_id:
+            xijian["character_id"] = character_id
+        response = chat_stub.complete(
+            messages, model=_voice_chat_model(app), xijian=xijian
+        )
+        if isinstance(response, tuple):
+            response = response[0]
+        for choice in response.get("choices") or []:
+            content = (choice.get("message") or {}).get("content") or ""
+            if content:
+                return content
+    return None
+
+
+def _voice_chat_model(app: Flask) -> str:
+    """通话用哪个 chat 模型：优先已加载的，其次第一个，最后 ``stub-model``。"""
+    config: Config | None = app.config.get("XIJIAN_CONFIG")
+    if config is not None:
+        chat_models = config.models_of_type("chat")
+        for entry in chat_models:
+            if entry.loaded:
+                return entry.id
+        if chat_models:
+            return chat_models[0].id
+    return "stub-model"
 
 
 __all__ = ["create_app", "main", "parse_args", "resolve_server_driver"]

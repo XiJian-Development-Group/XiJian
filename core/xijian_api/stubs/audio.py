@@ -34,6 +34,53 @@ def _resolve_config() -> Config | None:
         return None
 
 
+def _dynamic_remote_backend(task: str):
+    """按「AI 后端配置」里的默认远程后端构造 TTS / STT 后端。
+
+    应用内配置的 OpenAI 兼容后端此前只服务聊天（动态模型解析），
+    TTS / STT 只认 config.toml 的 ``[backends.tts]`` 链（默认 mlx → gguf），
+    于是配了远程 Key 的用户能聊天却听不到声音。这里补上这条路径：
+    配置链不可用时，退回用户配置的默认远程后端。
+
+    模型名取设置里的 ``tts_model`` / ``stt_model``，缺省 ``tts-1`` /
+    ``whisper-1``（OpenAI 兼容服务的通用命名）。
+    """
+    from xijian_api import keychain as kc
+    from xijian_api.stubs import settings as settings_stub
+    from xijian_api.stubs import state as stubs_state
+
+    backends = list(stubs_state.ai_backends.values())
+    if not backends:
+        return None
+    backends.sort(key=lambda b: (0 if b.get("is_default") else 1,
+                                 b.get("created_at") or 0))
+    backend = backends[0]
+    base_url = (backend.get("base_url") or "").strip()
+    if not base_url:
+        return None
+
+    settings = settings_stub.get_settings()
+    default_model = "tts-1" if task == "tts" else "whisper-1"
+    model_name = (settings.get(f"{task}_model") or default_model).strip()
+    api_key = kc.get_secret(backend.get("id") or "") or backend.get("api_key") or ""
+
+    kwargs: dict = {"base_url": base_url, "model_name": model_name,
+                    "headers": backend.get("headers") or {}}
+    if api_key:
+        kwargs["api_key"] = api_key
+
+    from xijian_api.ai.registry import get_tts_backend as _get_tts
+    from xijian_api.ai.registry import get_stt_backend as _get_stt
+
+    factory = _get_tts if task == "tts" else _get_stt
+    try:
+        inst = factory("openai", ())
+        inst.load(None, **kwargs)
+        return inst
+    except Exception:  # noqa: BLE001 — 远程后端构造失败不阻断，回落 503
+        return None
+
+
 def _backend_unavailable(exc: Exception, *, kind: str) -> ApiBackendError:
     """Wrap backend-unavailable exception into API backend error. 将后端不可用异常包装为 API 后端错误。"""
     return ApiBackendError(
@@ -93,7 +140,10 @@ def synth(
     try:
         backend = get_tts_backend(requested, fallbacks)
     except AIBackendUnavailable as exc:
-        raise _backend_unavailable(exc, kind="tts") from exc
+        remote = _dynamic_remote_backend("tts")
+        if remote is None:
+            raise _backend_unavailable(exc, kind="tts") from exc
+        backend = remote
     try:
         return backend.synth(
             text,
@@ -121,7 +171,10 @@ def transcribe(audio: bytes, *, response_format: str = "json", language: str | N
     try:
         backend = _select_stt_backend()
     except AIBackendUnavailable as exc:
-        raise _backend_unavailable(exc, kind="stt") from exc
+        remote = _dynamic_remote_backend("stt")
+        if remote is None:
+            raise _backend_unavailable(exc, kind="stt") from exc
+        backend = remote
     try:
         result = backend.transcribe(
             audio,
@@ -151,7 +204,10 @@ def translate(audio: bytes, *, response_format: str = "json", language: str | No
     try:
         backend = _select_stt_backend()
     except AIBackendUnavailable as exc:
-        raise _backend_unavailable(exc, kind="stt") from exc
+        remote = _dynamic_remote_backend("stt")
+        if remote is None:
+            raise _backend_unavailable(exc, kind="stt") from exc
+        backend = remote
     try:
         # Newer backends accept ``task="translate"``; we pass it through
         # ``prompt``-style kwargs so the older interface still works.
