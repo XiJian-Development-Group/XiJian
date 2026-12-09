@@ -97,7 +97,6 @@ def seed_all(seed_demo_data: bool = True) -> None:
         worlds.seed_default()
         memory.seed_default()
         memory_config.seed_default()  # type: ignore[attr-defined]
-        events.seed_default()
 
     # System-level defaults (always seeded)
     # 系统级默认值 (始终播种)
@@ -120,6 +119,10 @@ def seed_all(seed_demo_data: bool = True) -> None:
     settings.seed_default()
     overload.seed_default()
     character_state.seed_default()
+    # A4.1 世界自主演化 — 调度器只负责启动后台线程，不播种任何事件模板，
+    # 所以属于系统级默认值：不能跟着演示数据一起被跳过，
+    # 否则 ``seed_demo_data=False`` 的会话里世界再也不会自己演化。
+    events.seed_default()
     # A4.3 scene system — no default POIs / travel modes / scene
     # interactions; the world library is operator-curated.  We still
     # call the seed hooks so future additions have a stable entry point.
