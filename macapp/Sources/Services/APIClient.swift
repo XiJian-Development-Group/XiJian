@@ -64,6 +64,14 @@ struct APIClient {
         self.timeout = timeout
     }
 
+    /// 流式字节来源（测试注入；生产为 nil 时走 `URLSession.bytes(for:)`）
+    var chatByteStreamProvider: ((URLRequest) async throws -> (AsyncThrowingStream<UInt8, Error>, HTTPURLResponse))?
+
+    /// 聊天链路日志出口。生产写 CoreManager（会读钥匙串，测试里必须置空）。
+    static var logSink: (@MainActor (String) -> Void)? = { message in
+        Self.writeLog(message)
+    }
+
     // MARK: - 基础请求
 
     func makeRequest(
@@ -259,44 +267,33 @@ struct APIClient {
         AsyncThrowingStream { (continuation: AsyncThrowingStream<SSEEvent, Error>.Continuation) in
             let task = Task<Void, Error> {
                 do {
-                    var xijian: [String: JSONValue] = [
-                        "character_id": request.characterID.map { .string($0) } ?? .null,
-                        "world_id": request.worldID.map { .string($0) } ?? .null,
-                        "recall": .object(["enabled": .bool(request.recallEnabled)]),
-                    ]
-                    if let userProfile = request.userProfile, !userProfile.isEmpty {
-                        xijian["user_profile"] = .object(userProfile)
-                    }
-                    var body: [String: JSONValue] = [
-                        "model": .string(request.model),
-                        "messages": .array(request.messages.map { msg in
-                            .object(["role": .string(msg.role), "content": .string(msg.content)])
-                        }),
-                        "temperature": .number(request.temperature),
-                        "max_tokens": .number(Double(request.maxTokens)),
-                        "stream": .bool(true),
-                        "stream_options": .object(["include_usage": .bool(true)]),
-                        "xijian": .object(xijian),
-                    ]
-                    if let userName = request.userName, !userName.isEmpty {
-                        body["user"] = .string(userName)
-                    }
-                    let urlRequest = try makeRequest(
-                        "POST", "/v1/chat/completions",
-                        body: body,
-                        extraHeaders: [
-                            "Accept": "text/event-stream",
-                            "X-XiJian-Request-Id": request.requestID,
-                        ]
-                    )
+                    let urlRequest = try self.makeChatRequest(request)
                     let streamSession = session ?? self.session
-                    let (bytes, response) = try await streamSession.bytes(for: urlRequest)
-                    guard let http = response as? HTTPURLResponse else {
-                        throw APIError.invalidResponse
+                    let byteStream: AsyncThrowingStream<UInt8, Error>
+                    let http: HTTPURLResponse
+                    if let provider = self.chatByteStreamProvider {
+                        (byteStream, http) = try await provider(urlRequest)
+                    } else {
+                        let (bytes, response) = try await streamSession.bytes(for: urlRequest)
+                        guard let typed = response as? HTTPURLResponse else {
+                            throw APIError.invalidResponse
+                        }
+                        http = typed
+                        byteStream = AsyncThrowingStream { continuation in
+                            let pump = Task {
+                                do {
+                                    for try await byte in bytes { continuation.yield(byte) }
+                                    continuation.finish()
+                                } catch {
+                                    continuation.finish(throwing: error)
+                                }
+                            }
+                            continuation.onTermination = { _ in pump.cancel() }
+                        }
                     }
                     guard (200..<300).contains(http.statusCode) else {
                         var errorData = Data()
-                        for try await byte in bytes {
+                        for try await byte in byteStream {
                             errorData.append(byte)
                             if errorData.count > 4096 { break }
                         }
@@ -311,7 +308,7 @@ struct APIClient {
                     var byteCount = 0
 
                     let reader = Task<Void, Error> {
-                        for try await byte in bytes {
+                        for try await byte in byteStream {
                             if Task.isCancelled { break }
                             clock.touch()
                             byteCount += 1
@@ -327,7 +324,7 @@ struct APIClient {
                                 } else if lineCount <= 3 {
                                     let snippet = String(line.prefix(200))
                                     Task { @MainActor in
-                                        CoreManager.shared.appendLog(loc("[聊天] 未识别的 SSE 行: %@", snippet))
+                                        Self.writeLog(loc("[聊天] 未识别的 SSE 行: %@", snippet))
                                     }
                                 }
                             } else {
@@ -342,7 +339,7 @@ struct APIClient {
                                 continuation.finish(throwing: APIError.network(loc("生成超时：%lld 秒内服务器未返回任何内容", Int64(idleTimeout))))
                                 let lines = Int64(lineCount), bytes = Int64(byteCount)
                                 Task { @MainActor in
-                                    CoreManager.shared.appendLog(loc("[聊天] 流式响应空闲超过 %lld 秒，已中止（共 %lld 行 / %lld 字节）", Int64(idleTimeout), lines, bytes))
+                                    Self.writeLog(loc("[聊天] 流式响应空闲超过 %lld 秒，已中止（共 %lld 行 / %lld 字节）", Int64(idleTimeout), lines, bytes))
                                 }
                                 return
                             }
@@ -354,7 +351,7 @@ struct APIClient {
                     watchdog.cancel()
                     let totalLines = Int64(lineCount), totalBytes = Int64(byteCount)
                     Task { @MainActor in
-                        CoreManager.shared.appendLog(loc("[聊天] 流结束：%lld 行 / %lld 字节", totalLines, totalBytes))
+                        Self.writeLog(loc("[聊天] 流结束：%lld 行 / %lld 字节", totalLines, totalBytes))
                     }
                     continuation.finish()
                 } catch is CancellationError {
@@ -367,6 +364,46 @@ struct APIClient {
                 task.cancel()
             }
         }
+    }
+
+    /// 写一条聊天日志（测试可把 `logSink` 置空，避免拉起 CoreManager 读钥匙串）
+    @MainActor
+    private static func writeLog(_ message: String) {
+        logSink?(message)
+    }
+
+    /// 构造 `/v1/chat/completions` 请求体与请求头（`streamChat` 与测试共用）。
+    func makeChatRequest(_ request: ChatRequest) throws -> URLRequest {
+        var xijian: [String: JSONValue] = [
+            "character_id": request.characterID.map { .string($0) } ?? .null,
+            "world_id": request.worldID.map { .string($0) } ?? .null,
+            "recall": .object(["enabled": .bool(request.recallEnabled)]),
+        ]
+        if let userProfile = request.userProfile, !userProfile.isEmpty {
+            xijian["user_profile"] = .object(userProfile)
+        }
+        var body: [String: JSONValue] = [
+            "model": .string(request.model),
+            "messages": .array(request.messages.map { msg in
+                .object(["role": .string(msg.role), "content": .string(msg.content)])
+            }),
+            "temperature": .number(request.temperature),
+            "max_tokens": .number(Double(request.maxTokens)),
+            "stream": .bool(true),
+            "stream_options": .object(["include_usage": .bool(true)]),
+            "xijian": .object(xijian),
+        ]
+        if let userName = request.userName, !userName.isEmpty {
+            body["user"] = .string(userName)
+        }
+        return try makeRequest(
+            "POST", "/v1/chat/completions",
+            body: body,
+            extraHeaders: [
+                "Accept": "text/event-stream",
+                "X-XiJian-Request-Id": request.requestID,
+            ]
+        )
     }
 
     /// 解析单行 SSE（"data: " 前缀）

@@ -70,13 +70,25 @@ public final class CoreManager {
     }
 
     /// 自定义服务器访问令牌（可选，Keychain 持久化；UserDefaults 仅存「已配置」标记，S7）
+    /// 懒读 Keychain：初始化 CoreManager 不应触发钥匙串访问。
+    /// 未签名/路径变过的二进制读 Keychain 会弹授权框并阻塞调用线程，
+    /// 在测试进程里就是把整个 suite 挂死（主线程等 SecurityAgent 应答）。
+    private var customTokenStorage: String?
+
     var customToken: String {
-        didSet {
-            if customToken.isEmpty {
+        get {
+            if let cached = customTokenStorage { return cached }
+            let value = KeychainStore.shared.load(forKey: Self.customTokenKeychainAccount) ?? ""
+            customTokenStorage = value
+            return value
+        }
+        set {
+            customTokenStorage = newValue
+            if newValue.isEmpty {
                 _ = KeychainStore.shared.delete(forKey: Self.customTokenKeychainAccount)
                 UserDefaults.standard.removeObject(forKey: XJDefaultsKey.coreCustomTokenConfigured)
             } else {
-                _ = KeychainStore.shared.save(customToken, forKey: Self.customTokenKeychainAccount)
+                _ = KeychainStore.shared.save(newValue, forKey: Self.customTokenKeychainAccount)
                 UserDefaults.standard.set(true, forKey: XJDefaultsKey.coreCustomTokenConfigured)
             }
         }
@@ -120,7 +132,6 @@ public final class CoreManager {
             defaults.removeObject(forKey: "xijian.core.customToken")
             defaults.set(true, forKey: XJDefaultsKey.coreCustomTokenConfigured)
         }
-        customToken = KeychainStore.shared.load(forKey: Self.customTokenKeychainAccount) ?? ""
     }
 
     // MARK: - 路径
@@ -185,6 +196,12 @@ public final class CoreManager {
             return url
         }
         return URL(string: "http://127.0.0.1:\(activePort ?? port)")!
+    }
+
+    /// 供 App 层订阅 WS 使用（Core 未运行 / 无 token 时为 nil）
+    public var connectionInfo: (baseURL: URL, token: String)? {
+        guard let client = makeClient() else { return nil }
+        return (client.baseURL, client.token)
     }
 
     // MARK: - 启动

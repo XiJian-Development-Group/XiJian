@@ -68,6 +68,7 @@ final class APIClientTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        APIClient.logSink = nil  // 不在测试里拉起 CoreManager（会阻塞在钥匙串授权）
         session = makeMockSession()
         client = APIClient(baseURL: URL(string: "http://127.0.0.1:18500")!, token: "test-token", session: session)
     }
@@ -106,12 +107,6 @@ final class APIClientTests: XCTestCase {
     }
 
     func testChatRequestPathAndBody() async throws {
-        var captured: URLRequest?
-        MockURLProtocol.requestHandler = { request in
-            captured = request
-            return (200, Data("{}".utf8), ["Content-Type": "application/json"])
-        }
-
         let request = APIClient.ChatRequest(
             model: "test-model",
             messages: [ChatMessage(role: "user", content: "你好")],
@@ -120,9 +115,8 @@ final class APIClientTests: XCTestCase {
             recallEnabled: true,
             requestID: "req-123"
         )
-        _ = try await client.streamChat(request: request).first(where: { _ in true })
+        let urlRequest = try client.makeChatRequest(request)
 
-        let urlRequest = try XCTUnwrap(captured)
         XCTAssertEqual(urlRequest.url?.path, "/v1/chat/completions")
         XCTAssertEqual(urlRequest.httpMethod, "POST")
         XCTAssertEqual(urlRequest.value(forHTTPHeaderField: "X-XiJian-Request-Id"), "req-123")
@@ -234,8 +228,19 @@ final class APIClientTests: XCTestCase {
         data: [DONE]
 
         """
-        MockURLProtocol.requestHandler = { _ in
-            (200, Data(sseBody.utf8), ["Content-Type": "text/event-stream"])
+        client.chatByteStreamProvider = { request in
+            XCTAssertEqual(request.url?.path, "/v1/chat/completions")
+            let stream = AsyncThrowingStream<UInt8, Error> { continuation in
+                for byte in Data(sseBody.utf8) { continuation.yield(byte) }
+                continuation.finish()
+            }
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "text/event-stream"]
+            )!
+            return (stream, response)
         }
 
         let request = APIClient.ChatRequest(model: "m", messages: [ChatMessage(role: "user", content: "hi")])

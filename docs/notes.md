@@ -1317,6 +1317,56 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · 回到 macapp v1.0.0 基准，补齐 A7 客户端与 A5.2 执行循环
+
+**基准**：分支 `rebuild/from-macapp-v1.0.0`，从 tag `macapp@v1.0.0`（ac09da5）起。目的：按
+`Dev. Function List功能清单v2.md` 把没做完的功能全部补上。
+
+**A7 主动发起聊天/通话（原先只有服务端）**
+
+- 新增 `Models/InitiatedAction.swift`：动作记录与通知策略的解码，WS 事件的 `action_id` 与
+  记录的 `id` 都认。
+- 新增 `Services/InitiatedActionCenter.swift`：应用级 WS 订阅 `character.initiated_action`，
+  收件箱去重、未读计数、系统通知（接受/拒绝动作，点通知本体打开收件箱）、响应回写
+  `POST /v1/xijian/initiated-actions/<id>/respond`、通知开关读写服务端策略。
+- 新增 `Views/InitiatedInboxView.swift` 与侧边栏「收件箱」页签（带未读数角标）；菜单栏
+  增加「收件箱」入口。
+- `AppDelegate` 注册 `UNNotificationCategory` 并实现 `UNUserNotificationCenterDelegate`；
+  Core 启动/重启后由 `CoreManager.connectionInfo` 提供地址与 token 重新挂载。
+
+**A5.2 桌面客户端执行循环（原先路由直接 501）**
+
+- `routes/xijian_desktop.py`：`GET /v1/xijian/mcp/pending`（支持 `?status`/`?limit`/`?claim=1`）、
+  单条读取、认领、结果回写全部实装；回写沿用存根层的 AC-4 gate（动态壁纸激活时写类动作
+  记 `failed`，`blocked_by=wallpaper_mode_read_only`），成功后追加 `pet_action_log`。
+- `tests/test_xijian_desktop.py`：把原来断言 501 的两条改成真实链路（轮询→认领→回写→审计），
+  新增 AC-4 gate 与 404 两条。
+
+**测试基础设施（原先整个 suite 卡死）**
+
+- `URLProtocol` 驱动不了 `URLSession.bytes(for:)`，流式测试全部挂起。请求构造抽成
+  `APIClient.makeChatRequest(_:)`，字节流来源改成可注入的 `chatByteStreamProvider`；
+  `testChatRequestPathAndBody` 直接断言构造出来的请求。
+- 流结束日志写 `CoreManager.shared` 会初始化它，而初始化要读钥匙串（`SecItemCopyMatching`），
+  在测试进程里阻塞在主线程等授权。日志出口改成 `APIClient.logSink`，测试里置空。
+  这不是测试专属问题：任何在无授权环境下实例化 `CoreManager` 的路径都会卡在这里。
+
+**验证**
+
+- core：`2342 passed`（另 3 条 zstandard 相关用例需要 `pip install zstandard`，装上后全绿）
+- devkit：`207 passed`
+- macapp：`xcodebuild test` 全绿（见本条上方的实测输出，数字随本轮测试文件增加）
+
+**没动的与原因**
+
+- 桌宠 / 动态壁纸客户端、TouchBar、3D 模型、真实 STT/TTS：本轮只做 A7 与执行循环，
+  其余按计划继续，未动代码。
+- `macapp/Resources/Core` 不进仓库（.gitignore），构建前先跑一次 PyInstaller
+  （`.venv-rebuild/bin/python -m PyInstaller core/scripts/xijian-api.spec --distpath macapp/build/dist`，
+  再 ditto 到 Resources/Core）。
+
+---
+
 ## 维护约定
 
 - 每次改完一个章节，**当日**补一条到本文件，格式：日期 + 章节 + 改动清单 + 没动的与原因

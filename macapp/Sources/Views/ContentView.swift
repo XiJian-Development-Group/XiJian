@@ -13,6 +13,7 @@ public struct ContentView: View {
     @State private var worldVM = WorldViewModel()
     @State private var memoryVM = MemoryViewModel()
     @State private var packVM = PackViewModel()
+    @ObservedObject private var initiatedCenter = InitiatedActionCenter.shared
 
     public init() {}
 
@@ -63,6 +64,7 @@ public struct ContentView: View {
                 ForEach(AppViewModel.Tab.allCases) { tab in
                     Label(tab.displayName, systemImage: tab.icon)
                         .tag(tab)
+                        .badge(tab == .inbox ? initiatedCenter.unreadCount : 0)
                 }
             }
         }
@@ -81,6 +83,8 @@ public struct ContentView: View {
             HomeView()
         case .chat:
             ChatView(viewModel: chatVM)
+        case .inbox:
+            InitiatedInboxView()
         case .characters:
             CharacterListView(viewModel: characterVM)
         case .worlds:

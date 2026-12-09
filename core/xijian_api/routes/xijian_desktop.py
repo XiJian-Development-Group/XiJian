@@ -326,51 +326,86 @@ def dispatch_pet_action(pet_id: str):
 
 @bp.get("/v1/xijian/mcp/pending")
 def list_pending_actions():
-    """Poll the pending-action queue (desktop client loop).
+    """轮询待执行动作（桌面客户端执行循环，A5.2）。
 
-    ``?claim=1`` 顺手认领返回的每一条（pending → claimed），减少
-    一次往返。``?status=`` 过滤，``?limit=`` 限制条数。
-
-    ⚠️ NOT IMPLEMENTED: The desktop client execution loop (A5.2) is not yet
-    implemented. This endpoint returns 501 until the desktop client is available.
+    ``?status=`` 过滤，``?limit=`` 限制条数，``?claim=1`` 顺手认领返回的
+    每一条（pending → claimed），少一次往返。
     """
-    raise ApiError(
-        501,
-        "Desktop client execution loop (A5.2) not yet implemented. "
-        "This endpoint is reserved for future desktop client integration.",
-        "not_implemented",
-        code="desktop_client_not_implemented",
-    )
+    args = request.args
+    limit_raw = args.get("limit", "50")
+    try:
+        limit = max(1, min(200, int(limit_raw)))
+    except (TypeError, ValueError):
+        raise ApiError(
+            400, "`limit` must be an integer", "invalid_request_error",
+            code="invalid_limit", param="limit",
+        )
+    items = pets_stub.list_pending(status=args.get("status"), limit=limit)
+    if args.get("claim", "").lower() in ("1", "true"):
+        items = [pets_stub.claim_action(it["id"]) for it in items]
+    return jsonify(paginate(items).to_dict())
 
 
 @bp.get("/v1/xijian/mcp/pending/<action_id>")
 def get_pending_action(action_id: str):
-    raise ApiError(
-        501,
-        "Desktop client execution loop (A5.2) not yet implemented.",
-        "not_implemented",
-        code="desktop_client_not_implemented",
-    )
+    record = pets_stub.get_pending(action_id)
+    if record is None:
+        raise ApiError(
+            404, "pending action not found", "not_found_error",
+            code="pending_action_not_found",
+        )
+    return jsonify(record)
 
 
 @bp.post("/v1/xijian/mcp/pending/<action_id>/claim")
 def claim_pending_action(action_id: str):
-    raise ApiError(
-        501,
-        "Desktop client execution loop (A5.2) not yet implemented.",
-        "not_implemented",
-        code="desktop_client_not_implemented",
-    )
+    if pets_stub.get_pending(action_id) is None:
+        raise ApiError(
+            404, "pending action not found", "not_found_error",
+            code="pending_action_not_found",
+        )
+    try:
+        record = pets_stub.claim_action(action_id)
+    except pets_stub.DesktopPetError as exc:
+        raise _error(exc)
+    return jsonify(record)
 
 
 @bp.post("/v1/xijian/mcp/pending/<action_id>/result")
 def report_pending_result(action_id: str):
-    raise ApiError(
-        501,
-        "Desktop client execution loop (A5.2) not yet implemented.",
-        "not_implemented",
-        code="desktop_client_not_implemented",
-    )
+    if pets_stub.get_pending(action_id) is None:
+        raise ApiError(
+            404, "pending action not found", "not_found_error",
+            code="pending_action_not_found",
+        )
+    body = _require_json()
+    status = body.get("status")
+    if status not in (pets_stub.PENDING_STATUS_EXECUTED, pets_stub.PENDING_STATUS_FAILED):
+        raise ApiError(
+            400,
+            "`status` must be one of ('executed', 'failed')",
+            "invalid_request_error",
+            code="invalid_status", param="status",
+        )
+    result = body.get("result")
+    if result is not None and not isinstance(result, dict):
+        raise ApiError(
+            400, "`result` must be a JSON object", "invalid_request_error",
+            code="invalid_result", param="result",
+        )
+    pet_id = body.get("pet_id")
+    if pet_id is not None and not isinstance(pet_id, str):
+        raise ApiError(
+            400, "`pet_id` must be a string", "invalid_request_error",
+            code="invalid_pet_id", param="pet_id",
+        )
+    try:
+        record = pets_stub.report_result(
+            action_id, status, result, pet_id=pet_id
+        )
+    except pets_stub.DesktopPetError as exc:
+        raise _error(exc)
+    return jsonify(record)
 
 
 __all__ = ["bp"]

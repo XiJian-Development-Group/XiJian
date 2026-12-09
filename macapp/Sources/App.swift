@@ -1,5 +1,6 @@
 import SwiftUI
 import XiJianKit
+import UserNotifications
 
 @main
 struct XiJianApp: App {
@@ -38,11 +39,14 @@ struct XiJianApp: App {
 }
 
 @MainActor
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var statusItem: NSStatusItem?
     var coreManager = CoreManager.shared
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A7：注册通知类别（接受 / 拒绝）并接管通知点击
+        registerInitiatedNotificationCategory()
+
         // Set up menu bar item
         setupStatusItem()
 
@@ -53,6 +57,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Start Core on launch
         Task {
             await coreManager.startCore()
+            attachInitiatedCenter()
         }
     }
 
@@ -82,6 +87,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         openItem.target = self
         menu.addItem(openItem)
 
+        let inboxItem = NSMenuItem(title: loc("收件箱"), action: #selector(openInbox), keyEquivalent: "i")
+        inboxItem.target = self
+        menu.addItem(inboxItem)
+
         menu.addItem(NSMenuItem.separator())
 
         let restartCoreItem = NSMenuItem(title: loc("重启 Core"), action: #selector(restartCore), keyEquivalent: "r")
@@ -101,6 +110,67 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = menu
     }
 
+    // MARK: - A7 主动发起（收件箱）
+
+    private func registerInitiatedNotificationCategory() {
+        let accept = UNNotificationAction(
+            identifier: SystemInitiatedNotifier.acceptAction,
+            title: loc("接受"),
+            options: [.foreground]
+        )
+        let decline = UNNotificationAction(
+            identifier: SystemInitiatedNotifier.declineAction,
+            title: loc("拒绝"),
+            options: []
+        )
+        let category = UNNotificationCategory(
+            identifier: SystemInitiatedNotifier.categoryIdentifier,
+            actions: [accept, decline],
+            intentIdentifiers: [],
+            options: []
+        )
+        let center = UNUserNotificationCenter.current()
+        center.setNotificationCategories([category])
+        center.delegate = self
+    }
+
+    /// Core 起来后把收件箱中枢挂上（Core 未运行时跳过）
+    private func attachInitiatedCenter() {
+        guard let info = coreManager.connectionInfo else { return }
+        InitiatedActionCenter.shared.attach(baseURL: info.baseURL, token: info.token)
+    }
+
+    /// 前台也显示横幅（否则 App 在前台时通知静默）
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler:
+                                @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
+    }
+
+    /// 点击通知本体 / 接受 / 拒绝
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let userInfo = response.notification.request.content.userInfo
+        let actionID = userInfo["action_id"] as? String
+        switch response.actionIdentifier {
+        case SystemInitiatedNotifier.acceptAction:
+            if let actionID {
+                Task { await InitiatedActionCenter.shared.respondByID(actionID, response: .accepted) }
+            }
+        case SystemInitiatedNotifier.declineAction:
+            if let actionID {
+                Task { await InitiatedActionCenter.shared.respondByID(actionID, response: .declined) }
+            }
+        default:
+            // 点通知本体：打开窗口并停在收件箱
+            AppViewModel.shared.selectedTab = .inbox
+            openMainWindow()
+        }
+        completionHandler()
+    }
+
     @objc func openMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
         for window in NSApp.windows {
@@ -108,9 +178,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc func openInbox() {
+        AppViewModel.shared.selectedTab = .inbox
+        openMainWindow()
+    }
+
     @objc func restartCore() {
         Task {
             await coreManager.restartCore()
+            attachInitiatedCenter()
         }
     }
 

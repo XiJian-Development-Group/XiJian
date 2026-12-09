@@ -300,33 +300,79 @@ class TestDesktopRoutes:
         assert len(log) == 1
         assert log[0]["action_kind"] == pets_stub.ACTION_MOUSE_CLICK
 
-    def test_mcp_pending_poll_and_result_over_http(self, client, auth_headers, character):
-        # Desktop client execution loop (A5.2) is not yet implemented.
-        # These endpoints return 501 Not Implemented.
-        desktop_tools._enqueue("browser_open", {"url": "https://example.com"})
-        poll = client.get("/v1/xijian/mcp/pending", headers=auth_headers)
-        assert poll.status_code == 501
-        assert poll.get_json()["error"]["code"] == "desktop_client_not_implemented"
-
-        # Test the other endpoints also return 501
-        claim = client.post(
-            "/v1/xijian/mcp/pending/dummy/claim", headers=auth_headers
+    def test_mcp_pending_poll_and_result_over_http(
+        self, client, auth_headers, character, pet
+    ):
+        # 执行循环已实装：轮询 → 认领 → 回写
+        enqueued = desktop_tools._enqueue(
+            "browser_open", {"url": "https://example.com"}
         )
-        assert claim.status_code == 501
+        action_id = enqueued["id"]
+
+        poll = client.get("/v1/xijian/mcp/pending", headers=auth_headers)
+        assert poll.status_code == 200
+        data = poll.get_json()["data"]
+        assert any(item["id"] == action_id for item in data)
+
+        single = client.get(
+            f"/v1/xijian/mcp/pending/{action_id}", headers=auth_headers
+        )
+        assert single.status_code == 200
+        assert single.get_json()["status"] == pets_stub.PENDING_STATUS_PENDING
+
+        claim = client.post(
+            f"/v1/xijian/mcp/pending/{action_id}/claim", headers=auth_headers
+        )
+        assert claim.status_code == 200
+        assert claim.get_json()["status"] == pets_stub.PENDING_STATUS_CLAIMED
 
         result = client.post(
-            "/v1/xijian/mcp/pending/dummy/result",
-            json={"status": "executed", "result": {"ok": True}},
+            f"/v1/xijian/mcp/pending/{action_id}/result",
+            json={"status": "executed", "result": {"ok": True}, "pet_id": pet},
             headers=auth_headers,
         )
-        assert result.status_code == 501
+        assert result.status_code == 200
+        body = result.get_json()
+        assert body["status"] == pets_stub.PENDING_STATUS_EXECUTED
+        # AC-2：执行成功后追加宠物动作日志
+        entries = pets_stub.list_pet_actions(pet)
+        assert any(e["payload"].get("action_id") == action_id for e in entries)
+
+    def test_mcp_pending_result_ac4_gate(self, client, auth_headers, character, pet):
+        """AC-4：动态壁纸激活时，写类动作即使报告成功也记 failed。"""
+        wallpaper = pets_stub.create_wallpaper(character_id=character)
+        pets_stub.set_wallpaper_active(wallpaper["id"], True)
+        enqueued = desktop_tools._enqueue("mouse_click", {"x": 5, "y": 6})
+        action_id = enqueued["id"]
+
+        result = client.post(
+            f"/v1/xijian/mcp/pending/{action_id}/result",
+            json={"status": "executed", "result": {}, "pet_id": pet},
+            headers=auth_headers,
+        )
+        assert result.status_code == 200
+        body = result.get_json()
+        assert body["status"] == pets_stub.PENDING_STATUS_FAILED
+        assert body["result"]["blocked_by"] == "wallpaper_mode_read_only"
 
     def test_mcp_pending_poll_with_claim(self, client, auth_headers):
+        enqueued = desktop_tools._enqueue("browser_open", {"url": "https://a.b"})
         poll = client.get(
             "/v1/xijian/mcp/pending?claim=1", headers=auth_headers
         )
-        assert poll.status_code == 501
-        assert poll.get_json()["error"]["code"] == "desktop_client_not_implemented"
+        assert poll.status_code == 200
+        items = poll.get_json()["data"]
+        assert items, "至少有一个待执行动作"
+        target = [i for i in items if i["id"] == enqueued["id"]]
+        assert target and target[0]["status"] == pets_stub.PENDING_STATUS_CLAIMED
+
+    def test_mcp_pending_missing_action_404(self, client, auth_headers):
+        assert client.get(
+            "/v1/xijian/mcp/pending/nope", headers=auth_headers
+        ).status_code == 404
+        assert client.post(
+            "/v1/xijian/mcp/pending/nope/claim", headers=auth_headers
+        ).status_code == 404
 
     def test_requires_auth(self, client):
         assert client.get("/v1/xijian/desktop/pets").status_code in (401, 403)

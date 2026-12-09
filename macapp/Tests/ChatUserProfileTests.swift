@@ -9,6 +9,7 @@ final class ChatUserProfileTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        APIClient.logSink = nil  // 不在测试里拉起 CoreManager（会阻塞在钥匙串授权）
         session = makeMockSession()
         client = APIClient(baseURL: URL(string: "http://127.0.0.1:18500")!, token: "test-token", session: session)
     }
@@ -21,9 +22,18 @@ final class ChatUserProfileTests: XCTestCase {
     /// 捕获流式请求 body 并解析为 [String: Any]
     private func capturedBodyJSON(request: APIClient.ChatRequest) async throws -> [String: Any] {
         var captured: URLRequest?
-        MockURLProtocol.requestHandler = { request in
-            captured = request
-            return (200, Data("{}".utf8), ["Content-Type": "application/json"])
+        client.chatByteStreamProvider = { urlRequest in
+            captured = urlRequest
+            let stream = AsyncThrowingStream<UInt8, Error> { continuation in
+                continuation.finish()
+            }
+            let response = HTTPURLResponse(
+                url: urlRequest.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (stream, response)
         }
         await awaitClient(request)
         let urlRequest = try XCTUnwrap(captured)
