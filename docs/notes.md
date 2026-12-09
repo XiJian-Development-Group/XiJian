@@ -1317,6 +1317,32 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · 世界演化调度器在关闭演示数据时根本没启动
+
+`stubs/events.py` 的 `seed_default()` 只做一件事：启动世界事件调度线程（环境变量
+`XIJIAN_EVENT_SCHEDULER` 门控），不播种任何事件模板。但 `stubs/seed_all()`
+把它写在 `if seed_demo_data:` 分支里。真实用户配置默认 `seed_default_data=false`，
+于是世界永远不会自己演化，而界面上一切正常，日志里也没有报错。
+
+修法：移到「始终播种」的系统级段，与 `character_state`（状态 tick）、`npcs`
+（NPC tick）、`manual_backups`、`snapshots` 保持一致。新增
+`tests/test_xijian_startup_schedulers.py`：演示数据关闭时断言事件调度器、
+角色状态 tick、NPC tick 三个线程都是 running。
+
+顺带核实的两处（都还没做，属于「服务端有、客户端没有」）：
+
+- `desktop_pets.can_layout` 只存了一个布尔，全仓库没有执行者。macOS 上改桌面图标
+  排布要 Finder 的 AppleScript 加辅助功能权限，会直接动用户的桌面，不做。
+- `mcp/tools/desktop.py` 把角色发起的 `app_launch` / `browser_open` /
+  `keyboard_type` / `mouse_click` 等动作入队并发 `desktop_pet.pending` 事件，
+  但 macapp 从来没有轮询 `/v1/xijian/mcp/pending`，所以这些动作永远停在
+  `pending`。客户端执行器要么自动注入键鼠、要么逐条弹批准，属于会动用户桌面
+  的改动，需要单独决定。
+
+**验证**：core `2356 passed`（新增 2 条）。
+
+---
+
 ## 2026-12-09 · 屏幕感知、应急快捷键、角色形象管理、devkit 入口修复
 
 **屏幕感知（README「未实现」清单里的一项）**
