@@ -31,6 +31,7 @@ struct CharacterDetailView: View {
                         personaSection(detail).xjCard()
                         characterStatusSection.xjCard()
                         rawStateSection.xjCard()
+                        CharacterAssetsSection(characterID: characterID).xjCard()
                         actionsSection(detail).xjCard()
                     }
                     .padding(XJSpacing.md)

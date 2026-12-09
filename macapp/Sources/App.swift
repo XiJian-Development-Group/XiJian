@@ -47,6 +47,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // A7：注册通知类别（接受 / 拒绝）并接管通知点击
         registerInitiatedNotificationCategory()
 
+        // A5.2：应急快捷键 ⌃⌥⌘Q（冻结 → 选择清理并恢复 / 保持冻结）
+        SafetyStopHotkey.shared.install {
+            SafetyStopFlow.run()
+        }
+
         // B：Touch Bar（仅带 Touch Bar 的机型可见）
         AppDelegateBridge.logHandler = { AppDelegate.showLogsAction() }
         NotificationCenter.default.addObserver(
@@ -112,6 +117,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let inboxItem = NSMenuItem(title: loc("收件箱"), action: #selector(openInbox), keyEquivalent: "i")
         inboxItem.target = self
         menu.addItem(inboxItem)
+
+        let safetyItem = NSMenuItem(title: loc("应急冻结"), action: #selector(triggerSafetyStop), keyEquivalent: "")
+        safetyItem.target = self
+        menu.addItem(safetyItem)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -204,6 +213,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         for window in NSApp.windows {
             window.makeKeyAndOrderFront(self)
         }
+    }
+
+    @objc func triggerSafetyStop() {
+        SafetyStopFlow.run()
     }
 
     @objc func openInbox() {
