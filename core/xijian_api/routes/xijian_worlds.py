@@ -388,4 +388,41 @@ def add_event(world_id: str):
     return jsonify(event), 201
 
 
+def _require_world(world_id: str) -> dict:
+    """取世界记录，不存在就 404（给新增端点用）。"""
+    record = worlds_stub.get(world_id)
+    if record is None:
+        raise ApiError(404, "world not found", "not_found_error", code="world_not_found")
+    return record
+
+
+# ---------------------------------------------------------------------------
+# A4 世界导演 — 独立的 AI 调用维持世界自洽
+# ---------------------------------------------------------------------------
+
+
+@bp.get("/v1/xijian/worlds/<world_id>/director")
+def get_world_director(world_id: str):
+    """导演的调度状态与最近几轮决策。"""
+    _require_world(world_id)
+    from xijian_api.stubs import world_director
+
+    return jsonify({
+        "scheduler": world_director.scheduler_status(),
+        "interval_hint_s": world_director.DEFAULT_INTERVAL_SECONDS,
+        "weather_values": list(world_director.WEATHER_VALUES),
+        "history": world_director.history(world_id, limit=20),
+    })
+
+
+@bp.post("/v1/xijian/worlds/<world_id>/director/run")
+def run_world_director(world_id: str):
+    """手动跑一轮导演（调试与世界编辑时用）。"""
+    _require_world(world_id)
+    from xijian_api.stubs import world_director
+
+    entry = world_director.run_once(world_id)
+    return jsonify(entry), 201
+
+
 __all__ = ["bp"]

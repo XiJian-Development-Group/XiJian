@@ -47,6 +47,7 @@ from xijian_api.stubs import (
     world_compute_config,
     world_currencies,
     world_economy_state,
+    world_director,
     world_environment,
     worlds,
     # C3 剧情运行时 (added 2026-08-02).
@@ -123,6 +124,8 @@ def seed_all(seed_demo_data: bool = True) -> None:
     # 所以属于系统级默认值：不能跟着演示数据一起被跳过，
     # 否则 ``seed_demo_data=False`` 的会话里世界再也不会自己演化。
     events.seed_default()
+    # A4 世界导演 — 独立的一次 AI 调用维持世界自洽（与其他调度器一样环境变量门控）
+    world_director.seed_default()
     # A4.3 scene system — no default POIs / travel modes / scene
     # interactions; the world library is operator-curated.  We still
     # call the seed hooks so future additions have a stable entry point.
