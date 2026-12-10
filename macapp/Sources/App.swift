@@ -89,6 +89,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     func applicationWillTerminate(_ notification: Notification) {
         // 应用退出时同步停止 Core 子进程（异步任务不会等待）
+        DesktopActionExecutor.shared.detach()
         DesktopPetCenter.shared.detach()
         coreManager.stopCoreSync()
         AppPermissions.shared.stopBackgroundActivity()
@@ -175,6 +176,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private func attachDesktopCenter() {
         guard let info = coreManager.connectionInfo else { return }
         DesktopPetCenter.shared.attach(baseURL: info.baseURL, token: info.token)
+        // A8 另一半：角色发起的桌面动作由这里轮询执行（服务端已按安全规则拦过）
+        DesktopActionExecutor.shared.attach(baseURL: info.baseURL, token: info.token)
     }
 
     /// 前台也显示横幅（否则 App 在前台时通知静默）

@@ -19,6 +19,11 @@ enum XJDefaultsKey {
     static let chatCharacter = "xijian.chat.character"
     static let chatWorld = "xijian.chat.world"
 
+    // MARK: 桌面动作执行器（A8 客户端）
+    /// 是否允许客户端自动执行角色发起的桌面动作（默认 true）
+    static let desktopActionExecutor = "xijian.desktop.actionExecutor"
+
+
     // MARK: Core（CoreManager）
     static let corePort = "xijian.core.port"
     static let coreUseCustomServer = "xijian.core.useCustomServer"

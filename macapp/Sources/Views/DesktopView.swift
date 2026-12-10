@@ -5,6 +5,7 @@ import XiJianKit
 struct DesktopView: View {
     @Environment(CoreManager.self) private var core
     @State private var center = DesktopPetCenter.shared
+    @State private var executor = DesktopActionExecutor.shared
     @State private var characterVM = CharacterViewModel()
     @State private var isLoading = false
 
@@ -13,6 +14,7 @@ struct DesktopView: View {
             VStack(alignment: .leading, spacing: XJSpacing.lg) {
                 petsSection
                 wallpaperSection
+                desktopActionsSection
                 charactersSection
                 actionsSection
             }
@@ -86,6 +88,68 @@ struct DesktopView: View {
                 Label(loc("「可以捣乱」需要辅助功能权限"), systemImage: "lock.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+        .padding(XJSpacing.md)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: XJRadius.card, style: .continuous))
+    }
+
+    // MARK: 角色操作桌面
+
+    private var desktopActionsSection: some View {
+        VStack(alignment: .leading, spacing: XJSpacing.sm) {
+            sectionTitle(loc("角色操作桌面"), icon: "cursorarrow.click.2")
+            Toggle(loc("允许角色操作这台电脑"), isOn: Binding(
+                get: { executor.isEnabled },
+                set: { executor.isEnabled = $0; if $0 { executor.start() } else { executor.stop() } }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Text(loc("角色发起的开应用、打开网页、截图、键鼠输入会由服务端安全规则放行后自动执行，并记入审计日志。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: XJSpacing.sm) {
+                Circle()
+                    .fill(executor.isRunning ? Color.green : Color.secondary)
+                    .frame(width: 8, height: 8)
+                Text(executor.isRunning ? loc("执行器运行中") : loc("执行器已停止"))
+                    .font(.caption)
+                Text(loc("已执行 %d 次", executor.executedCount))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !center.hasAccessibilityPermission {
+                HStack(spacing: XJSpacing.sm) {
+                    Label(loc("键鼠输入需要「辅助功能」权限"), systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button(loc("打开系统设置")) {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            if let error = executor.lastError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
+            if !executor.recent.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(executor.recent.prefix(5).enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
         }
         .padding(XJSpacing.md)

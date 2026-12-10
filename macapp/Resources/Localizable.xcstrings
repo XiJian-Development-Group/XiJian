@@ -10828,6 +10828,134 @@
           }
         }
       }
+    },
+    "角色操作桌面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Character desktop control"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターのデスクトップ操作"
+          }
+        }
+      }
+    },
+    "允许角色操作这台电脑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow characters to control this computer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターにこのコンピュータの操作を許可"
+          }
+        }
+      }
+    },
+    "角色发起的开应用、打开网页、截图、键鼠输入会由服务端安全规则放行后自动执行，并记入审计日志。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions a character initiates (launching apps, opening pages, screenshots, keyboard and mouse input) run automatically once the server's safety rules allow them, and are written to the audit log."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターが起こした操作（アプリ起動、ページを開く、スクリーンショット、キーボード・マウス入力）は、サーバーの安全ルールを通過した場合に自動実行され、監査ログに記録されます。"
+          }
+        }
+      }
+    },
+    "执行器运行中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executor running"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中"
+          }
+        }
+      }
+    },
+    "执行器已停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executor stopped"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止中"
+          }
+        }
+      }
+    },
+    "已执行 %d 次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d actions executed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 件実行済み"
+          }
+        }
+      }
+    },
+    "键鼠输入需要「辅助功能」权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard and mouse input require Accessibility permission"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード・マウス入力にはアクセシビリティ権限が必要です"
+          }
+        }
+      }
+    },
+    "打开系统设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定を開く"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
