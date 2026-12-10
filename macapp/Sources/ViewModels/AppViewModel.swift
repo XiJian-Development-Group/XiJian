@@ -9,7 +9,7 @@ public final class AppViewModel {
     public static let shared = AppViewModel()
 
     /// 侧边栏标签
-    enum Tab: String, CaseIterable, Identifiable {
+    public enum Tab: String, CaseIterable, Identifiable {
         case home = "首页"
         case chat = "对话"
         case inbox = "收件箱"
@@ -20,7 +20,7 @@ public final class AppViewModel {
         case memory = "记忆"
         case settings = "设置"
 
-        var id: String { rawValue }
+        public var id: String { rawValue }
 
         /// 本地化显示名
         var displayName: String {
@@ -54,7 +54,7 @@ public final class AppViewModel {
 
     // MARK: 导航
 
-    var selectedTab: Tab = .home
+    public var selectedTab: Tab = .home
 
     // MARK: 全局聊天参数（UserDefaults 持久化）
 

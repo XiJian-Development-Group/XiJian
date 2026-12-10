@@ -128,7 +128,7 @@ public final class DesktopPetCenter: ObservableObject {
 
     // MARK: 生命周期
 
-    func attach(baseURL: URL, token: String) {
+    public func attach(baseURL: URL, token: String) {
         detach()
         client = APIClient(baseURL: baseURL, token: token)
         isAttached = true
@@ -139,7 +139,7 @@ public final class DesktopPetCenter: ObservableObject {
         }
     }
 
-    func detach() {
+    public func detach() {
         tickTimer?.invalidate(); tickTimer = nil
         interactionTimer?.invalidate(); interactionTimer = nil
         closeAllWindows()

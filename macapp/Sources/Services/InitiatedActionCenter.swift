@@ -125,7 +125,7 @@ public final class InitiatedActionCenter: ObservableObject {
     // MARK: 生命周期
 
     /// 连接 Core 后调用：建 WS、拉一次收件箱、加载角色名与通知策略。
-    func attach(baseURL: URL, token: String) {
+    public func attach(baseURL: URL, token: String) {
         detach()
         let api = APIClient(baseURL: baseURL, token: token)
         client = api
@@ -146,7 +146,7 @@ public final class InitiatedActionCenter: ObservableObject {
     }
 
     /// 断开（App 退出或 Core 重启前调用）
-    func detach() {
+    public func detach() {
         ws?.onEvent = nil
         ws?.disconnect()
         ws = nil
@@ -155,7 +155,7 @@ public final class InitiatedActionCenter: ObservableObject {
     }
 
     /// Core 重启后重新挂载（地址/端口可能变了）
-    func reattach(baseURL: URL, token: String) {
+    public func reattach(baseURL: URL, token: String) {
         attach(baseURL: baseURL, token: token)
     }
 
@@ -248,7 +248,7 @@ public final class InitiatedActionCenter: ObservableObject {
     }
 
     /// 通知按钮回调入口（只有 id）
-    func respondByID(_ actionID: String, response: InitiatedAction.Response) async {
+    public func respondByID(_ actionID: String, response: InitiatedAction.Response) async {
         guard let action = inbox.first(where: { $0.id == actionID }) else {
             // 收件箱还没拉到：退回服务端直接回写
             guard let client else { return }

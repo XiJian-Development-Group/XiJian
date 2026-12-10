@@ -7,9 +7,9 @@ import XiJianKit
 /// 提供：侧边栏标签切换、Core 状态与重启、查看日志、聊天页新会话与停止生成。
 /// Touch Bar 只在带 Touch Bar 的机型上出现，其它机型不受影响。
 @MainActor
-final class TouchBarController: NSObject, NSTouchBarDelegate {
+public final class TouchBarController: NSObject, NSTouchBarDelegate {
 
-    static let shared = TouchBarController()
+    public static let shared = TouchBarController()
 
     private let touchBar = NSTouchBar()
     private weak var attachedWindow: NSWindow?
@@ -37,7 +37,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     // MARK: 挂载
 
     /// 把 Touch Bar 装到某个窗口（同一窗口不重复设置）
-    func attach(to window: NSWindow?) {
+    public func attach(to window: NSWindow?) {
         guard let window else { return }
         if attachedWindow !== window {
             window.touchBar = touchBar
@@ -47,7 +47,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     /// 刷新按钮状态（Core 运行状态、当前页签）
-    func refresh() {
+    public func refresh() {
         let core = CoreManager.shared
         let stateText: String
         switch core.state {
@@ -74,8 +74,8 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     // MARK: NSTouchBarDelegate
 
-    func touchBar(_ touchBar: NSTouchBar,
-                  makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
+    public func touchBar(_ touchBar: NSTouchBar,
+                         makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         switch identifier {
         case .tabs:
             let control = NSSegmentedControl(
@@ -172,9 +172,9 @@ extension NSTouchBarItem.Identifier {
 // MARK: - App 层桥接
 
 /// AppDelegate 在 App target 里，TouchBar 在 Kit 里，用这个桥接日志入口。
-enum AppDelegateBridge {
-    static var logHandler: (() -> Void)?
-    static func showLogs() {
+public enum AppDelegateBridge {
+    public static var logHandler: (() -> Void)?
+    public static func showLogs() {
         logHandler?()
     }
 }
