@@ -1317,6 +1317,52 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · A8 客户端执行器、语感层、世界导演
+
+三件事，对应「角色能在桌面活动」「AI 味」「世界要有个独立的 AI 管着」。
+
+**一、A8 执行闭环的客户端（`DesktopActionExecutor`）**
+
+服务端 `mcp/tools/desktop.py` 早就把角色的八种桌面动作入队了，macapp 却从没轮询
+`/v1/xijian/mcp/pending`，队列里的动作永远停在 `pending`。现在每 2 秒取一批
+（上限 5 条），认领、执行、回写。开应用、开网页（只收 http/https）、截图、键盘
+输入、按键、鼠标点击、浏览器 click/type（AppleScript 驱动 Chrome 或 Safari）。
+键鼠类先查 `AXIsProcessTrusted`，未知 kind 直接回写 failed，不假装成功。
+每个动作写一行审计日志到 `~/Library/Application Support/XiJian/logs/desktop-actions.log`。
+桌面页新增「角色操作桌面」卡片：总开关（默认开）、运行状态、最近记录、缺权限时
+一键跳辅助功能设置。
+
+已知不可靠处：浏览器自动化要求 Chrome 打开「允许 Apple 事件中的 JavaScript」，
+没开就报错（如实回写，不静默）；Safari 需要「开发」菜单里的对应开关。
+
+**二、语感层（`stubs/speech_style.py`）**
+
+模型的默认口吻有固定的几样：先夸一句、`首先/其次/最后`、结尾「希望对你有帮助」。
+这些与角色无关，但也不能全局砍掉，因为有的角色本来就这样说话。所以规则挂在
+`character["speech_style"]` 上：`enabled` / `allow_praise_opener` / `banned_phrases`
+/ `quirks` / `sentence_style`。提示层接进 `_build_character_context`，后处理只兜
+开头整句场面话和结尾客套两处，且只在砍掉后还有内容时才动手。
+
+局限要说清：后处理是按句式规则匹配的，模型换个说法就漏；真正的效果取决于提示层
+和模型本身。这一层只能压掉最机械的那部分，做不到「彻底没有人味」。
+
+**三、世界导演（`stubs/world_director.py`）**
+
+每 300 秒（`XIJIAN_WORLD_DIRECTOR_SECONDS` 可调）读一次世界快照，让模型只输出一个
+JSON 补丁（weather / time_of_day / note），校验后走 `patch_environment` 应用。
+未知天气丢弃，时段夹到 0..1439，非 JSON 放弃这一轮，后端异常记 error 继续跑。
+每轮决策留环形日志，`GET /v1/xijian/worlds/<id>/director` 可查，
+`POST .../director/run` 可手动跑一轮。
+
+注意成本：这是每个世界每 5 分钟一次真实模型调用。接远程付费后端时一天约 288 次，
+觉得多就把 `XIJIAN_WORLD_DIRECTOR` 设成 0，或者在世界记录里写
+`director_enabled: false`。
+
+**验证**：core `2386 passed`（新增 30 条：执行器 6、语感 17、导演 13）、
+macapp `213 tests, 0 failures`、devkit `207 passed`。
+
+---
+
 ## 2026-12-09 · 世界演化调度器在关闭演示数据时根本没启动
 
 `stubs/events.py` 的 `seed_default()` 只做一件事：启动世界事件调度线程（环境变量
