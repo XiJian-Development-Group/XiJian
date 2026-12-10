@@ -69,6 +69,17 @@ _LOGGER = logging.getLogger("xijian_api.memory")
 #: (e.g. ``char_yuki`` is the canonical demo character).
 _DEFAULT_CHARACTER = "char_yuki"
 
+#: 间隔效应：每多回忆一次，遗忘速度就慢一点。人类记忆里被反复取回的东西
+#: 忘得比只见过一次的慢，这里用稳定度乘数近似
+#: （有效衰减率 = rate / (1 + 0.5 × access_count)）。
+DEFAULT_SPACING_FACTOR = 0.5
+
+#: 每次成功回忆给强度回补多少。刻意小：一次回忆不该让记忆立刻满血。
+DEFAULT_RECALL_BOOST = 0.15
+
+#: 整合（睡眠期整理）时，强度低于这个值且不重要就归档。
+DEFAULT_ARCHIVE_FLOOR = 0.05
+
 #: Per-character default for ``short_term_decay_rate`` (per spec: 0.05/hour).
 DEFAULT_SHORT_TERM_DECAY_RATE = 0.05
 
@@ -373,6 +384,8 @@ def search(
 
     hits: list[dict] = []
     for it in items:
+        if it.get("archived"):
+            continue
         content = (it.get("content") or "").lower()
         if not content:
             continue
@@ -388,6 +401,32 @@ def search(
 # ---------------------------------------------------------------------------
 # Decay algorithm (A1.2 §技术视角 → 遗忘算法)
 # ---------------------------------------------------------------------------
+
+
+def reinforce(
+    entry: dict,
+    *,
+    now: int | None = None,
+    rate: float = DEFAULT_SHORT_TERM_DECAY_RATE,
+    boost: float = DEFAULT_RECALL_BOOST,
+) -> dict:
+    """回忆一次：先结算到此刻的强度，再回补一点，然后把「上次想起」拨到现在。
+
+    这就是间隔效应的另一半：取回既让记忆变强（``boost``），又让后续遗忘变慢
+    （``access_count`` 抬高稳定度）。长期记忆不衰减，只补访问计数。
+
+    顺序不能反：先算强度再改时钟，否则 Δt 归零，回补就成了重置。
+    """
+    if now is None:
+        now = now_ts()
+    entry["access_count"] = int(entry.get("access_count", 0) or 0) + 1
+    if (entry.get("type") or "short") != "long":
+        live = compute_decay_score(entry, now=now, rate=rate)
+        entry["decay_score"] = max(0.0, min(1.0, live + boost))
+    entry["last_access_at"] = now
+    if should_promote_to_long(entry):
+        promote_to_long(entry["id"])
+    return entry
 
 
 def compute_decay_score(
@@ -410,7 +449,10 @@ def compute_decay_score(
     t0 = entry.get("last_access_at") or entry.get("created_at") or now
     delta_h = max(0.0, (now - t0) / 3600.0)
     base = float(entry.get("decay_score", 1.0) or 1.0)
-    return base * math.exp(-rate * delta_h)
+    # 间隔效应：回忆次数越多，遗忘越慢（同一段时间里衰减得更少）。
+    access_count = max(0, int(entry.get("access_count", 0) or 0))
+    stability = 1.0 + DEFAULT_SPACING_FACTOR * access_count
+    return base * math.exp(-(rate / stability) * delta_h)
 
 
 def should_promote_to_long(
@@ -587,6 +629,8 @@ def recall_search(
     items = list(state.memory.values())
     if character_id:
         items = [it for it in items if it.get("character_id") == character_id]
+    # 归档的记忆不再参与召回（整合时被判定为重复或淡掉的那部分）
+    items = [it for it in items if not it.get("archived")]
 
     # Query embedding — best-effort, never blocks the keyword path.
     query_embedding: list[float] | None = None
@@ -623,15 +667,7 @@ def recall_search(
 
     if bump_access:
         for h in sliced:
-            entry = h["entry"]
-            entry["access_count"] = int(entry.get("access_count", 0) or 0) + 1
-            entry["last_access_at"] = now
-            # Check promotion after each access — frequently-accessed
-            # short entries that decay below threshold are candidates.
-            live_decay = compute_decay_score(entry, now=now, rate=decay_rate)
-            entry["decay_score"] = live_decay
-            if should_promote_to_long(entry):
-                promote_to_long(entry["id"])
+            reinforce(h["entry"], now=now, rate=decay_rate)
 
     return sliced
 
@@ -644,14 +680,76 @@ def recall_search(
 _consolidate_jobs: dict[str, dict] = {}
 
 
+def _normalise_content(raw: Any) -> str:
+    """用于判重的规范化文本：只留内容，压掉空白与大小写差异。"""
+    return " ".join(str(raw or "").split()).casefold()
+
+
+def consolidate(character_id: str | None = None, *, now: int | None = None) -> dict:
+    """睡眠期整理：合并重复、转长期、归档已经淡掉的短记忆。
+
+    人类记忆不是只增不减：重复的经历会合并成一个印象，反复想起的会稳下来，
+    太久没想起又不重要的会被归档（这里不删，留个 ``archived`` 标记，怕误删）。
+
+    结算强度时同时把 ``last_access_at`` 拨到 ``now``：只降 ``decay_score``
+    而不动时钟，下次计算会拿新基准再衰减一遍，等于同一段时间算了两次。
+    """
+    ts = now if now is not None else now_ts()
+    stats = {"scanned": 0, "merged": 0, "promoted": 0, "archived": 0}
+    items = [
+        entry for entry in state.memory.values()
+        if character_id is None or entry.get("character_id") == character_id
+    ]
+    stats["scanned"] = len(items)
+
+    # 1) 合并重复：同一角色下内容一致的多条，只留信息量最大的那条
+    keepers: dict[str, dict] = {}
+    for entry in sorted(items, key=lambda e: (float(e.get("importance") or 0),
+                                              e.get("created_at") or 0)):
+        key = _normalise_content(entry.get("content"))
+        if not key:
+            continue
+        keeper = keepers.get(key)
+        if keeper is None:
+            keepers[key] = entry
+            continue
+        keeper["archived"] = True
+        keeper["archived_reason"] = "duplicate"
+        stats["merged"] += 1
+        keepers[key] = entry
+        entry.pop("archived", None)
+
+    # 2) 逐条结算：够格转长期，太弱又不要紧的归档
+    for entry in items:
+        if entry.get("archived"):
+            continue
+        if (entry.get("type") or "short") == "long":
+            continue
+        live = compute_decay_score(entry, now=ts)
+        entry["decay_score"] = live
+        entry["last_access_at"] = ts
+        if should_promote_to_long(entry):
+            promote_to_long(entry["id"])
+            stats["promoted"] += 1
+        elif live < DEFAULT_ARCHIVE_FLOOR and float(entry.get("importance") or 0) < 0.5:
+            entry["archived"] = True
+            entry["archived_reason"] = "faded"
+            stats["archived"] += 1
+    return stats
+
+
 def schedule_consolidate(job_id: str, character_id: str | None = None) -> None:
     def _run():
-        time.sleep(0.05)
+        try:
+            stats = consolidate(character_id)
+            payload = {"status": "completed", "stats": stats}
+        except Exception as exc:  # noqa: BLE001 - 整合作业失败要能被看到，不能让线程静默死
+            payload = {"status": "failed", "error": str(exc)}
         _consolidate_jobs[job_id] = {
             "job_id": job_id,
-            "status": "completed",
             "character_id": character_id,
             "finished_at": now_ts(),
+            **payload,
         }
     threading.Thread(target=_run, daemon=True).start()
 
@@ -1063,6 +1161,7 @@ def load_context(
         entry
         for entry in state.memory.values()
         if (entry.get("character_id") == character_id
+            and not entry.get("archived")
             and (entry.get("type") or "short") == "long"
             and float(entry.get("importance", 0.0) or 0.0)
             >= float(cfg["long_term_importance_min"]))
@@ -1082,6 +1181,8 @@ def load_context(
     decay_rate = float(cfg["short_term_decay_rate"])
     for entry in state.memory.values():
         if entry.get("character_id") != character_id:
+            continue
+        if entry.get("archived"):
             continue
         if (entry.get("type") or "short") != "short":
             continue
