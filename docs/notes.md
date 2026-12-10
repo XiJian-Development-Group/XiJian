@@ -5,215 +5,7 @@
 
 ---
 
-## 2026-11-09 · macapp 编译修复：Swift 6.4 下 min/max 与 url 的 shadowing
-
-**问题**：仓库 HEAD（e4f2f9e）在 Xcode 27 / Swift 6.4.2 下**编译不过**，不是警告而是 error：
-
-```
-ScrollZoomModifier.swift:24:42: error: use of 'min' refers to instance method rather than global function 'min' in module 'Swift'
-ScrollZoomModifier.swift:26:42: error: use of 'max' refers to instance method rather than global function 'max' in module 'Swift'
-```
-
-**改动清单**：
-
-- `macapp/Sources/Views/ScrollZoomModifier.swift`：`min(...)` / `max(...)` 改为 `Swift.min(...)` / `Swift.max(...)`。
-  根因是这个 struct 自己声明了 `public let min: Double` / `public let max: Double`，在类型作用域内把 Swift 标准库的全局 `min`/`max` 遮住了。Swift 6.x 对「实例成员 vs 全局函数」的歧义直接报错，早期 Swift 只在特定条件下才提示。
-- `macapp/Sources/Services/HermesInstaller.swift`：局部常量 `url` 改名为 `apiURL`。
-  根因同类的命名遮蔽（`url` 与 `URLRequest(url:)` 参数语义混淆），提前消歧避免后续误读。
-- `macapp/Tests/.gitkeep`：删除。
-  `macapp/Tests/` 下已有 12 个真实 XCTest 文件，`.gitkeep` 是空占位，目录不可能为空，留着只会让人误以为「这里本来没测试」。
-
-**验证**：
-
-- `xcodebuild -scheme XiJianManager -destination 'platform=macOS' build` → `** BUILD SUCCEEDED **`
-- `xcodebuild ... test` → `Executed 77 tests, with 0 failures`
-- 反向验证：把两处改动还原回原样后重新编译，稳定复现上面两条 error —— 确认是这处改动修好的，不是别处顺带带过去的。
-
-**没动的与原因**：
-
-- **部署目标 / Swift 版本 / 工程配置**：`project.yml` 仍是 `swiftVersion 5.9` + `MACOSX_DEPLOYMENT_TARGET 26.0`，没升。
-  这次是源码级歧义，不需要动语言模式；动 Swift 版本会连带改整套并发检查行为，风险与本次修复不成比例。
-- **其余 `min`/`max` 同类命名**：只改了实际报错的 `ScrollZoomModifier` 一处。其他文件目前没有触发 Swift 的这条歧义诊断，不做无差别全局重命名 —— 那种改动噪音大、回归面广。
-- **`macapp/XiJianManager.xcodeproj`**：在 `.gitignore` 里（`*.xcodeproj/`），靠 `xcodegen generate` 从 `project.yml` 重新生成，不入库。
-
----
-
-## 2026-10-11 · 项目转型：隙间 → XiJian Manager（Hermes Agent 桌面管理器）
-
-**方向决策**：隙间从「二次元聊天产品」转型为「Hermes Agent 桌面管理器」。所有功能改为让 Hermes Agent 做聊天，隙间只负责配置 + 管理。
-
-**核心变更**：
-- 全 Swift 原生实现（macOS 26.0+ / Swift 5.9 语法 / deployment target 14.0 → 26.0）
-- 删除 `core/`（60K 行 Python，271 个 OAI 兼容端点）
-- 删除 `devkit/`（49K 行 Python）
-- 删除聊天专属 SwiftUI（ChatView / VoiceCallView / PackListView 等 26 个 View + 6 个 Service + 8 个 ViewModel）
-- 重命名 macapp target → XiJianManager（bundle id `com.skyc8266.xi-jian-manager-dev`）
-- 剧情系统 P0-P4 备份到 `archive/plot-system-P0P4-2026-10-11/` 分支 + tag `plot-system-snapshot-before-freeze`
-- 二次元聊天降为附属功能，通过 Hermes SOUL.md / MEMORY.md 实现（Phase 2 加 GUI 编辑器）
-- 桌宠、3D 模型、主动聊天收件箱等之前承诺功能**从 README 删除**（按用户偏好"不实现就别承诺"）
-
-**Phase 1 范围（macOS MVP）**：
-1. HermesInstaller（TDD，5 测试通过）：从 GitHub release 下载 hermes-agent，解压到 `~/.hermes`
-2. HermesProcess + LogTailer（TDD，4 测试通过）：spawn / stop / restart + 健康检查 + 日志 tail
-3. PTYTerminal + ANSIParser（TDD，9 测试通过）：Darwin.openpty + ANSI 转义序列解析
-4. HermesCommandRunner（TDD，4 测试通过）：包装 hermes CLI 子进程
-5. 菜单栏常驻 + 主窗口（4 个 tab：状态 / 终端 / Dashboard / 设置）
-6. README 整页重写
-
-**未做（明确推迟）**：
-- 三语本地化（先中文）
-- Workspace 切换（Phase 2）
-- 角色管理 GUI（Phase 2）
-- 远程 Hermes / CN 网络适配 / MCP / SkillHub / Token 监控（Phase 3）
-- 模型管理 / 主题系统 / Dashboard 子页 / 滑动变祖器（Phase 4）
-- Agent 群聊（Phase 5，按需）
-
-**用户偏好（本转型相关）**：
-- macOS only（明确放弃跨平台维护成本换取 macOS 最佳体验）
-- 全 Swift 实现（不内嵌 Python runtime）
-- 背景分支 + `archive/` 目录不入 git 的 `.hermes/plans/`
-- 真实测试：每个新模块都有 XCTest 覆盖业务核心，不写 UI 自动测试
-
----
-
-## 2026-08-26 · Galgame 引擎 P4：文档同步
-
-按 维护教程 §8 文档同步地图核对全部涉及剧情的文档：
-
-- `docs/api.md` §3.9：P1 已随做随更（playback/saves 6 端点 + 副作用语义注记）；P4 补 Galgame 引擎概览（14 类演出步、exactly-once、存档、自包含导出）。
-- `docs/Dev. Function List功能清单v2.md` C3：新增 AC-3（Galgame 能力验收）、数据补 `plot_runtime_states` / `plot_saves`、契约与实现日志指引。
-- `docs/Dev.md` §4.3.6（新增）：剧情运行时 Galgame 引擎——数据模型、副作用语义、播放契约、存档、条件求值器。
-- `docs/notes.md`：P0-P4 每期流水已记；后补项（角色原生资产扫描、Core 安装侧闭环）在 P3 段。
-- macapp.md / 维护教程.md 无需改动（macapp 未接新契约；维护流程未变）。
-- openapi.yaml 已同步 P1 全部 6 端点（playback×2 / saves×4，含请求/响应 schema），ApiFox 可直接导入。
-
----
-
-## 2026-08-26 · Galgame 引擎 P3：导出剧情包自包含打包
-
-### 已完成（devkit 225 全绿）
-
-`export_plot_for_submit` 升级为自包含导出：
-- 打包内容：plot.json / nodes.json / edges.json / **manifest.json**（剧情包自描述，与归档根部提交 manifest 不同层）/ assets_index.json / 全部资产文件（相对路径保留）。
-- manifest 含 start_node / dependencies.characters/world / asset_count / 资产清单（含 external_ref 出处）/ warnings。
-- 缺失资产文件跳过并记 warnings（不阻断导出）；无资产旧剧情照常导出。
-- 提交通道零改动：files 条目直接进现有 `_resolve_packages → submit → pack_payload`（7Z 固态）管线。
-
-### ⚠ 后补项（角色侧定稿后必须回来做）
-1. **外部资产原生目录扫描**：当前角色/世界没有立绘/背景库字段（角色目录只有 character.json + persona.md），所以导出时只内联「上传时已拷贝进包」的 external_ref 资产。等角色侧定稿立绘/差分存放约定后，需在 export 里加一段：扫描绑定角色的原生资产目录 → 以 `external_assets/<source_kind>/<source_id>/...` arcname 内联 + manifest 记出处。入口函数 `export_plot_for_submit`（devkit/plot_editor.py）。
-2. **Core 安装侧消费**：Core 的资源包引擎要能识别 plots/<id>/manifest.json 与 assets/ 布局（§B pack 兼容 schema 已具备），实测阶段验证安装→离线游玩闭环。
-
-### 测试
-- 新增 `tests/test_plot_export_p3.py`（4 项）：基础四件套+manifest 内容、带资产导出（索引+文件+external_ref 记录）、缺失资产跳过警告、不存在剧情 404。
-
----
-
-## 2026-08-26 · Galgame 引擎 P2：DevKit GUI 剧本编辑器 + 资产管理
-
-### 已完成（devkit 221 全绿；JS node --check 通过）
-
-#### 存量修正（借 P2 一起修）
-- 节点类型下拉从 `dialogue/narration/choice/event/branch`（Core 不认）对齐为 Core 六类 `start/branch/event/choice/reward/end`。
-- 字段名对齐 Core：GUI 的 `name`/`content` → `title`/`description`（读取旧数据自动映射，不丢存量）。
-- `save_plot_node` 保存前强制走 `validate_node_payload`（类型 + script 结构校验）。
-
-#### 内嵌剧本编辑器（节点属性面板，无代码）
-- 节点表单内新增「演出剧本」区块：步骤列表（序号+类型+摘要）、添加（14 类指令下拉）、上移/下移/删除、按类型动态渲染表单。
-- 指令表单：say（说话人+台词）、narration、setBg、setFigure（立绘名+位置左中右+表情差分+入场方式）、setBgm/playSe/playVoice、setVar（名/op=,+=,-=/值）、transition（fade/slide/none）、shake（弱中强+时长）、flash（颜色+时长）、cg、wait、choice（多行文本「文本|目标|条件」快速编辑）。
-- script 随节点保存，进节点编辑器时深拷贝副本，切步自动 collect 未保存输入。
-
-#### 资产管理区
-- 三列展示 sprite/bg/audio（文件名+KB+外部引用标记）；上传走 pywebview 原生对话框（Python 侧驱动，按 kind 过滤扩展名）；删除同时清文件+索引。
-- **试听/预览**：音频 data URL 直接播放（Audio），图片缩略图内嵌展示，视频内嵌播放器；data URL 上限 8MB 防内存暴涨。
-- **TTS 快速导入**：列出 DevKit tts_output 目录语音，一键登记进剧情包 audio（真实来源打通 TTS→剧情 BGM/Voice 工作流）。
-
-#### 后端 API（plot_editor.py / api.py）
-- 新增 plot_editor：`list_plot_assets` / `delete_plot_asset` / `import_external_asset`（external_ref 出处）/ `read_asset_data_url` / `ASSET_EXTENSIONS` / `validate_node_payload` / `_validate_step_shape`（14 类步结构校验，与 Core STEP_TYPES 对齐——不含 reward/effect 两个仅内部类型）。
-- 新增 api.py 方法：`list_plot_assets` / `upload_plot_asset`（对话框+external_ref 可选）/ `register_plot_asset_by_path` / `delete_plot_asset` / `read_plot_asset_data_url` / `list_tts_output_files`。
-
-### 测试
-- 新增 `tests/test_plot_assets_p2.py`（8 项）：字段映射、六类对齐、script 校验拒绝非法、资产增删查/data URL/外部出处/超大拒绝、save_node 校验链路。
-
-### 没动的 / 留的口子
-1. 外部资产浏览导入 UI（绑定角色/世界立绘库）：角色目录当前无立绘字段（只有 character.json+persona.md），等角色侧定稿后接 `import_external_asset`（后端已就绪）。
-2. 节点连线画布（12 月后）、预览播放器（实测阶段）。
-3. devkit.js 单文件继续膨胀（~3160 行），后续如加播放器预览建议拆模块。
-
----
-
-## 2026-08-26 · Galgame 引擎 P1：播放契约 + 32 档存档
-
-### 已完成（core 2375 全绿，无回归）
-
-#### 播放契约（plot_runtime.py）
-- `get_current_playback(runtime_id)`：当前节点全部 script + `script_index` 游标 + `current_step` + `is_choice`/`choices`（按 cond 过滤可见选项，复用 condition_eval）+ history + variables。
-- `advance_playback(runtime_id, choose_edge_id=None)`：句级推进（未播完仅 script_index+1）；播完流转节点。choice 步必须传 choose_edge_id（校验 target 合法）。
-- REST：`GET .../playback`、`POST .../playback/advance`。
-
-#### 副作用语义重构（exactly-once 进入模型）⚠ 破坏性更改（10/1 前允许）
-- 新增 `_enter_node(rt, node)`：rewards/effects/标记完成/写历史在**进入节点时执行一次**（create 进 start、流转进下一节点）。逐句点击不重复发奖。
-- advance 返回的 `executed_rewards/executed_effects` = [离开节点的隐式进入结果] + [新节点进入结果]；无副作用时为空列表（旧测试已同步新语义）。
-- **带 trigger 的节点延迟进入**：到达后停留等待调度器 tick 命中进入；手动推进经过它视为隐式进入（补执行一次）。调度器契约不变。
-- `_serialize_runtime` / runtime_state 增加 `script_index`；流转重置为 0。
-
-#### 存档系统（32 档）
-- `save_plot_save(runtime_id, slot, label, allow_slot0=False)`：slot0 仅自动档内部可写（手动传 0 报错）；轻量快照存 `plot_saves[(plot_id, slot)]`。
-- `list_plot_saves(plot_id)` / `load_plot_save(plot_id, slot)`（**覆盖恢复**原 runtime_id）/ `delete_plot_save` / `_auto_save`（静默失败）。
-- 自动存档触发点：每次 advance_playback 成功 + **core 退出时**（app.py atexit `_save_running_plots_on_exit`，保存所有 running 剧情后退出）。
-- REST：`POST /plots/saves`、`GET /plots/saves?plot_id=`、`POST /plots/saves/load`、`DELETE /plots/saves`。
-
-### 测试
-- 新增 `tests/test_xijian_plot_playback.py`（4 项）：线性逐句、choice 条件过滤+存档、槽位越界/slot0 保护、读档覆盖恢复、自动存档。
-
-### 没动的 / 留的口子
-1. macapp 仍走旧 advance 契约（播放器 UI 在后续阶段接 playback 端点）。
-2. DevKit GUI 内嵌剧本编辑器（P2）；导出打包内联外部资产（P3）。
-3. openapi.yaml 未同步新端点（macapp 接入前统一生成）。
-
----
-
-## 2026-08-26 · Galgame 引擎 P0：数据模型与求值器地基
-
-### 任务来源
-将剧情系统改造为 Galgame/视觉小说引擎（DevKit + Core 侧，macapp 暂不动）。
-破坏性更改在 10/1 前允许。本期为 P0（地基），后续 P1 播放契约+存档、P2 DevKit GUI、
-P3 导出剧情包、P4 文档、P5 实测。
-
-### 已完成（core 2371 + devkit 213 全绿，无回归）
-
-#### P0-1 统一条件求值器 `core/xijian_api/stubs/condition_eval.py`（新建）
-- 提供 `eval_any` / `eval_dict_condition` / `eval_expr`：dict 条件向后兼容（plot 语义 contains=字符串包含），新增字符串布尔表达式 `&& || !`、比较 `== != > < >= <=`、点号键 `flag.x`、字符串/数字/true-false 字面量。
-- **安全性**：自写 tokenizer + 递归下降解析，**绝不使用 eval/exec**（防注入，已测 `__import__('os')` 安全返回 False）。
-- plot_runtime 与 events 的私有 `_evaluate_condition` 改为委托本模块，行为一致（events 仍从 `world_record["state"]` 读取，未破坏）。
-- 测试 `tests/test_xijian_condition_eval.py`（15 项）。
-
-#### P0-2 Step 演出步模型 `core/xijian_api/stubs/plot_runtime.py`
-- 新增 `STEP_TYPES` 15 类：`say/narration/setBg/setFigure/setBgm/playSe/playVoice/setVar/transition/shake/flash/cg/wait/choice/reward/effect`。
-- 节点新增可选 `script: list[Step]` 字段（Galgame 叙事层）；`_validate_node` 校验 script；`_validate_step` 按 type 校验必需字段。
-- 运行时状态加 `script_index`（节点内逐句播放游标），`_serialize_runtime` 暴露。
-- 向后兼容：无 script 的旧节点完全按原逻辑跑。
-- 测试 `tests/test_xijian_plot_step.py`（12 项）。
-
-#### P0-3 资产与 manifest `devkit/plot_editor.py`
-- 新增资产子目录约定 `plots/<id>/assets/{sprites,bg,audio}/` + `assets_index.json`。
-- `register_asset`（拷贝+哈希+大小+外部引用登记）、`_load/_save_assets_index`、`build_manifest`（含 dependencies.characters/world、start_node、asset_count）。
-- 外部资产（绑定角色/世界）通过 `external_ref` 标记来源，导出时由调用方内联拷贝（P3 实现）。
-- 测试 `devkit/tests/test_plot_assets.py`（6 项）。
-
-#### P0-4 存档桶注册 `core/xijian_api/stubs/state.py`
-- 注册 `plot_saves` DictDB 桶（键 `(plot_id, slot)`，slot0=自动档，1-31=手动档，每包最多 32）。
-- 仅建桶，**存档读写逻辑留 P1**。
-- 测试 `tests/test_xijian_plot_saves_bucket.py`。
-
-### 没动的 / 留的口子
-1. 播放契约（advance 返回 script 演出步、选项列表、历史）在 P1——当前 macapp 仍走老契约，新字段忽略即可。
-2. 存档读写（32 档+自动续玩）在 P1。
-3. DevKit 剧情区 GUI 升级（节点属性面板内嵌剧本编辑器、资产上传、预览播放器）在 P2。
-4. 导出剧情包打包 assets+manifest 在 P3（沿用现有 submit 通道）。
-5. Live2D **永不**支持（cubism SDK 法律约束）；3D 模型留口子（assets kind 后续扩）。
-6. 节点连线画布至少等 12 月首个正式版后做（先列表+属性面板）。
-
-
+## 2026-08-10 · 架构统一：临时文件/数据路径收敛 + 文档去重去 AI 味 + 键收敛/版本接入
 
 ### 任务来源
 用户指示：让项目架构更统一——统一文档路径、统一代码风格、统一用户数据持久存储位置；
@@ -1525,144 +1317,316 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · 世界导演面板、配额显示、1.1.0 Alpha 发布
+
+**界面补完**
+
+- 世界详情新增「世界导演」分页：调度器状态、间隔、手动跑一轮、最近八条决策
+  （改了什么、为什么、失败错在哪）
+- 桌面页「角色操作桌面」显示本小时用量与熔断状态，接近上限时变橙
+- 新增 15 个三语键（总数 721）
+
+**版本与产物**
+
+`Config/Config.json` 的 `macOSUIApp` 提到 1.1.0，跑 `core/scripts/sync-versions.py`
+同步。`project.yml` 的 `MARKETING_VERSION` 之前一直没被这个脚本更新，因为它要求
+值带引号而这个文件写的是裸值，正则匹配不上，改了这么多次版本号其实一次都没同步
+过。已改成带引号形式。
+
+Core 用 `.venv-rebuild` 的 Python 走 PyInstaller 重新打包（`build-core.sh` 硬编码
+`/opt/anaconda3/envs/xijianBase`，这台机器上没有）→ `ditto` 覆盖 `Resources/Core`，
+确认内嵌的 `xijian-api` 里能找到 `speech_style`、`world_director`、`action_limits`。
+App 用 `build-macapp.sh --release --skip-core` 构建，Info.plist 是 1.1.0，
+产物 26MB zip，已作为 `macapp@v1.1.0` Pre-release 发布。
+
+**一个藏了很久的问题：App target 从来没被编译过**
+
+`xcodebuild test` 只编 `XiJianKit` 和测试目标，`Sources/App.swift`（app target 唯一
+的源文件）一次都没参与编译。所以里面用到的内部符号一直是不合法的，只是从来没被
+发现：`AppViewModel.Tab`、`selectedTab`、`InitiatedActionCenter.respondByID`、
+两个中心的 `attach`/`detach`、`TouchBarController` 整类、`AppDelegateBridge`。
+
+全部提到 public 后 Release 构建通过。教训写进 AGENTS.md：发版前必须跑一次
+`build-macapp.sh --release`，`xcodebuild test` 全绿不代表 app 能编出来。
+
+---
+
+## 2026-12-09 · 桌面动作限流与熔断
+
+安全规则（`mcp_rules`）只回答「这个动作允不允许」，没人管「一小时内能做多少次」。
+客户端缺辅助功能权限时每个动作都会失败，队列只会被同样的失败刷满几十遍。
+
+新增 `stubs/action_limits.py`：
+
+- 全局每小时配额 60、每世界每小时 30（滑动窗口，环境变量可调，0 表示不限）
+- 连续失败 5 次打开熔断，冷却 300 秒；任何一次成功立刻关掉，不需要人工解除
+- 入队前检查，超限抛 `ToolError`，把可读理由交给模型。不用 500，也不静默丢
+- `GET /v1/xijian/mcp/limits` 给出用量、剩余、熔断状态、最近一次拒绝原因
+
+接线两处：`_enqueue` 检查并记账，`desktop_pets.report_result` 把成功/失败喂给熔断器。
+测试的 autouse 夹具里加了窗口重置，否则整套跑下来会累积到全局配额，后半段用例
+被莫名拒掉。
+
+**验证**：core `2407 passed`（新增 10 条）。
+
+还没做的：macapp 里没有展示配额余量的界面，世界导演也只有 API。
+
+---
+
+## 2026-12-09 · 记忆的人类向改造（间隔效应、强化、真实整合）
+
+原来这套记忆只有「importance × 衰减 + 新近度」。两处明显不像人：
+
+一，召回时把 `decay_score` 按旧基准重算后写回，等于每次回忆都把遗忘进度清零，
+强度本身没变。应该反过来，想起一次就该变强一点，而且以后忘得更慢。
+
+二，`schedule_consolidate` 是空壳：线程 `sleep(0.05)` 后把任务标成 completed，
+什么都没做。而「睡眠期整理」恰是记忆像人的关键一步。
+
+改动：
+
+- `compute_decay_score` 加稳定度 `1 + 0.5 × access_count`，有效速率除以它。
+  同一段时间里，被想起四次的记忆比没被想起的衰减得慢得多。
+- 新增 `reinforce()`：按旧时钟结算强度 → 回补 0.15 → 把 `last_access_at`
+  拨到此刻。顺序不能反，反了就成了重置。
+- `recall_search` 的命中回写改走 `reinforce`。
+- `consolidate()` 变成真作业：合并同角色内容重复的（留信息量大的）、
+  够格转长期、强度低于 0.05 且重要性低于 0.5 的归档。只打 `archived`
+  标记不删数据，误判还能捞回来。
+- 结算时同时拨时钟，否则同一段时间会被衰减两次（现有测试里那条
+  `does_not_double_decay` 就是守这个）。
+- 归档条目从 `recall_search`、`search`、`load_context` 三处一起排除。
+- `schedule_consolidate` 现在把统计写进 job 记录，失败也记 `failed`。
+
+还是不像人的地方，说清楚：没有重构（记错细节后再讲出来会变形）、没有
+情绪加权的提取失败（越急越想不起来）、没有相似记忆之间的干扰、没有
+「记不清但确信」的置信度。这些要动数据模型，不是几个函数能补的。
+
+**验证**：core `2397 passed`（新增 11 条）。
+
+---
+
+## 2026-12-09 · A8 客户端执行器、语感层、世界导演
+
+三件事，对应「角色能在桌面活动」「AI 味」「世界要有个独立的 AI 管着」。
+
+**一、A8 执行闭环的客户端（`DesktopActionExecutor`）**
+
+服务端 `mcp/tools/desktop.py` 早就把角色的八种桌面动作入队了，macapp 却从没轮询
+`/v1/xijian/mcp/pending`，队列里的动作永远停在 `pending`。现在每 2 秒取一批
+（上限 5 条），认领、执行、回写。开应用、开网页（只收 http/https）、截图、键盘
+输入、按键、鼠标点击、浏览器 click/type（AppleScript 驱动 Chrome 或 Safari）。
+键鼠类先查 `AXIsProcessTrusted`，未知 kind 直接回写 failed，不假装成功。
+每个动作写一行审计日志到 `~/Library/Application Support/XiJian/logs/desktop-actions.log`。
+桌面页新增「角色操作桌面」卡片：总开关（默认开）、运行状态、最近记录、缺权限时
+一键跳辅助功能设置。
+
+已知不可靠处：浏览器自动化要求 Chrome 打开「允许 Apple 事件中的 JavaScript」，
+没开就报错（如实回写，不静默）；Safari 需要「开发」菜单里的对应开关。
+
+**二、语感层（`stubs/speech_style.py`）**
+
+模型的默认口吻有固定的几样：先夸一句、`首先/其次/最后`、结尾「希望对你有帮助」。
+这些与角色无关，但也不能全局砍掉，因为有的角色本来就这样说话。所以规则挂在
+`character["speech_style"]` 上：`enabled` / `allow_praise_opener` / `banned_phrases`
+/ `quirks` / `sentence_style`。提示层接进 `_build_character_context`，后处理只兜
+开头整句场面话和结尾客套两处，且只在砍掉后还有内容时才动手。
+
+局限要说清：后处理是按句式规则匹配的，模型换个说法就漏；真正的效果取决于提示层
+和模型本身。这一层只能压掉最机械的那部分，做不到「彻底没有人味」。
+
+**三、世界导演（`stubs/world_director.py`）**
+
+每 300 秒（`XIJIAN_WORLD_DIRECTOR_SECONDS` 可调）读一次世界快照，让模型只输出一个
+JSON 补丁（weather / time_of_day / note），校验后走 `patch_environment` 应用。
+未知天气丢弃，时段夹到 0..1439，非 JSON 放弃这一轮，后端异常记 error 继续跑。
+每轮决策留环形日志，`GET /v1/xijian/worlds/<id>/director` 可查，
+`POST .../director/run` 可手动跑一轮。
+
+注意成本：这是每个世界每 5 分钟一次真实模型调用。接远程付费后端时一天约 288 次，
+觉得多就把 `XIJIAN_WORLD_DIRECTOR` 设成 0，或者在世界记录里写
+`director_enabled: false`。
+
+**验证**：core `2386 passed`（新增 30 条：执行器 6、语感 17、导演 13）、
+macapp `213 tests, 0 failures`、devkit `207 passed`。
+
+---
+
+## 2026-12-09 · 世界演化调度器在关闭演示数据时根本没启动
+
+`stubs/events.py` 的 `seed_default()` 只做一件事：启动世界事件调度线程（环境变量
+`XIJIAN_EVENT_SCHEDULER` 门控），不播种任何事件模板。但 `stubs/seed_all()`
+把它写在 `if seed_demo_data:` 分支里。真实用户配置默认 `seed_default_data=false`，
+于是世界永远不会自己演化，而界面上一切正常，日志里也没有报错。
+
+修法：移到「始终播种」的系统级段，与 `character_state`（状态 tick）、`npcs`
+（NPC tick）、`manual_backups`、`snapshots` 保持一致。新增
+`tests/test_xijian_startup_schedulers.py`：演示数据关闭时断言事件调度器、
+角色状态 tick、NPC tick 三个线程都是 running。
+
+顺带核实的两处（都还没做，属于「服务端有、客户端没有」）：
+
+- `desktop_pets.can_layout` 只存了一个布尔，全仓库没有执行者。macOS 上改桌面图标
+  排布要 Finder 的 AppleScript 加辅助功能权限，会直接动用户的桌面，不做。
+- `mcp/tools/desktop.py` 把角色发起的 `app_launch` / `browser_open` /
+  `keyboard_type` / `mouse_click` 等动作入队并发 `desktop_pet.pending` 事件，
+  但 macapp 从来没有轮询 `/v1/xijian/mcp/pending`，所以这些动作永远停在
+  `pending`。客户端执行器要么自动注入键鼠、要么逐条弹批准，属于会动用户桌面
+  的改动，需要单独决定。
+
+**验证**：core `2356 passed`（新增 2 条）。
+
+---
+
+## 2026-12-09 · 屏幕感知、应急快捷键、角色形象管理、devkit 入口修复
+
+**屏幕感知（README「未实现」清单里的一项）**
+
+- `macapp/Sources/Services/ScreenPerception.swift`：`SCScreenshotManager` 抓主屏 PNG
+  （macOS 14+，部署目标正好是 14.0），按 OAI 视觉格式（`text` + `image_url` 的
+  data URL）请求 `/v1/multimodal/completions`，返回模型描述。
+- 对话页「看屏幕」按钮：描述写进输入框，用户确认后再发送；抓不到时提示
+  「屏幕录制」权限。
+- 服务端 `routes/multimodal.py`：未指定 `model` 时自动挑已注册的多模态模型
+  （优先 `loaded=True`），原来硬编码 `stub-multimodal` 只会命中 mock。
+
+**应急快捷键（A5.2 客户端那一半，规格里明确标 TODO）**
+
+- `macapp/Sources/AppKit/SafetyStopHotkey.swift`：Carbon `RegisterEventHotKey`
+  注册系统级 ⌃⌥⌘Q（不需要辅助功能权限），触发 `POST /v1/xijian/mcp/safety_stop`，
+  弹「清理并恢复 / 保持冻结」，分别回写 confirm / cancel。菜单栏也加了入口。
+- 服务端状态机与 lockout 语义沿用现有实现，没有改动。
+
+**角色形象与声音管理（A3.1 的客户端）**
+
+- 角色详情页新增「形象与声音」：绑定多套 3D 模型、切换启用、删除、管理声音样本、
+  显示动作库。
+- 预览只渲染 `USDZ / SCN / DAE` 与立绘图片（SceneKit）。VRM / GLB 明确提示
+  需要外部转成 USDZ，不用自绘占位冒充 3D。
+
+**devkit 入口修复**
+
+`core/pyproject.toml` 的 `xijian-devkit = "xijian_api.devkit.main:main"` 指向不存在的
+模块（devkit 早已是仓库顶层独立包），装完就 `ModuleNotFoundError`；同文件的
+`xijian_api.devkit.ui` package-data 与 PyInstaller spec 的 devkit UI datas 同样是空指向。
+三处删掉，`AGENTS.md` 的入口说明改成 `devkit/app.py` + `build-devkit.sh`。
+
+**许可证**
+
+本轮只用了 Apple 系统框架（SceneKit、ScreenCaptureKit、Carbon HIToolbox、
+UniformTypeIdentifiers）与标准库，没有新增第三方依赖，MIT 许可范围没有被改变；
+`NOTICE` 里的 DiffSinger（Apache-2.0）、MLX（MIT）、py7zr（LGPL）等既有条目不受影响。
+
+**验证**
+
+- core：`2354 passed`（随后新增屏幕感知路由默认模型，跑全量再确认）
+- macapp：`207 tests, 0 failures`（含新增的 ScreenPerception / 角色资源 / 快捷键代码编译）
+- devkit：`207 passed`
+
+---
+
+## 2026-12-09 · A3.1 角色资源路由、通话真实回复、音频远程后端回退
+
+**A3.1 角色资源 HTTP 路由**
+
+存根层（`stubs/characters.py`）这套表一直有完整 CRUD，但没有任何路由，US-A3.1-01
+「同一角色绑定多个 3D 模型版本并切换」在客户端根本做不到。补上：
+
+- `/v1/xijian/characters/<id>/models`（GET/POST）+ `/models/<mid>`（GET/PATCH/DELETE）
+  + `/models/<mid>/activate`；`activate` 走存根层的「唯一激活」语义。
+- 同类 `/motions`、`/voices`、`/handwritings` 的列表与创建、删除。
+- `/generation-references` 暴露跨模态一致性参考（姿势图 / 动作片段 / 声音样本 / 贴图）。
+- 角色不存在时统一 404；`kind` 非法（非 vrm/fbx/glb/sprite）返回 400。
+
+**A6 通话回复接到聊天管线**
+
+`voice_calls.set_reply_handler` 从来没有调用方，所以每一通电话角色都只回
+「（通话循环框架已就绪：请注册回复处理器以获得真实回复。）」。现在
+`voice_calls._generate_reply` 在无自定义处理器时调用
+`xijian_api.app.default_voice_reply`：压一个 app_context，用通话记录的
+`dialogue_context` 组织消息，走 `stubs.chat.complete`（带 `character_id`，人设与
+记忆召回生效），取第一条 choice 的文本。模型选择优先已加载的 chat 模型。
+
+原来的 `test_default_reply_fallback` 断言的是占位文案，改成两条：
+`test_reply_comes_from_chat_pipeline`（默认走管线）与
+`test_fallback_when_chat_pipeline_unavailable`（管线不可用时仍回落占位）。
+
+**TTS / STT 回退到应用内配置的远程后端**
+
+配置里的 `[backends.tts]` / `[backends.stt]` 默认只有 mlx → gguf，而应用内「AI 后端配置」
+写的 `state.ai_backends` 只服务聊天（动态模型解析）。结果是配了 OpenAI 兼容端点的用户
+能聊天、听不到声音。`stubs/audio.py` 增加 `_dynamic_remote_backend(task)`：配置链抛
+`BackendUnavailable` 时，取默认远程后端的 base_url / Keychain 密钥构造 openai 后端，
+模型名读设置里的 `tts_model` / `stt_model`（缺省 `tts-1` / `whisper-1`）。
+
+**验证**
+
+- core：`2354 passed`（新增 8 条：角色资源 5 条、音频回退 3 条，另加两条通话回复用例）
+- devkit：`207 passed`（本轮未改）
+- macapp：`207 tests, 0 failures`（本轮未改）
+
+**没动的与原因**
+
+- 歌唱（DiffSinger）、3D 模型渲染、屏幕感知：见下一节，本轮不碰。
+- `core/pyproject.toml` 的 `xijian-devkit` 入口指向不存在的 `xijian_api.devkit.main`；
+  devkit 已是仓库顶层独立包。已确认 `xijian-devkit --help` 会 ModuleNotFoundError，
+  单独修（涉及打包入口，不与业务改动混在一起）。
+
+---
+
+## 2026-12-09 · 回到 macapp v1.0.0 基准，补齐 A7 客户端与 A5.2 执行循环
+
+**基准**：分支 `rebuild/from-macapp-v1.0.0`，从 tag `macapp@v1.0.0`（ac09da5）起。目的：按
+`Dev. Function List功能清单v2.md` 把没做完的功能全部补上。
+
+**A7 主动发起聊天/通话（原先只有服务端）**
+
+- 新增 `Models/InitiatedAction.swift`：动作记录与通知策略的解码，WS 事件的 `action_id` 与
+  记录的 `id` 都认。
+- 新增 `Services/InitiatedActionCenter.swift`：应用级 WS 订阅 `character.initiated_action`，
+  收件箱去重、未读计数、系统通知（接受/拒绝动作，点通知本体打开收件箱）、响应回写
+  `POST /v1/xijian/initiated-actions/<id>/respond`、通知开关读写服务端策略。
+- 新增 `Views/InitiatedInboxView.swift` 与侧边栏「收件箱」页签（带未读数角标）；菜单栏
+  增加「收件箱」入口。
+- `AppDelegate` 注册 `UNNotificationCategory` 并实现 `UNUserNotificationCenterDelegate`；
+  Core 启动/重启后由 `CoreManager.connectionInfo` 提供地址与 token 重新挂载。
+
+**A5.2 桌面客户端执行循环（原先路由直接 501）**
+
+- `routes/xijian_desktop.py`：`GET /v1/xijian/mcp/pending`（支持 `?status`/`?limit`/`?claim=1`）、
+  单条读取、认领、结果回写全部实装；回写沿用存根层的 AC-4 gate（动态壁纸激活时写类动作
+  记 `failed`，`blocked_by=wallpaper_mode_read_only`），成功后追加 `pet_action_log`。
+- `tests/test_xijian_desktop.py`：把原来断言 501 的两条改成真实链路（轮询→认领→回写→审计），
+  新增 AC-4 gate 与 404 两条。
+
+**测试基础设施（原先整个 suite 卡死）**
+
+- `URLProtocol` 驱动不了 `URLSession.bytes(for:)`，流式测试全部挂起。请求构造抽成
+  `APIClient.makeChatRequest(_:)`，字节流来源改成可注入的 `chatByteStreamProvider`；
+  `testChatRequestPathAndBody` 直接断言构造出来的请求。
+- 流结束日志写 `CoreManager.shared` 会初始化它，而初始化要读钥匙串（`SecItemCopyMatching`），
+  在测试进程里阻塞在主线程等授权。日志出口改成 `APIClient.logSink`，测试里置空。
+  这不是测试专属问题：任何在无授权环境下实例化 `CoreManager` 的路径都会卡在这里。
+
+**验证**
+
+- core：`2342 passed`（另 3 条 zstandard 相关用例需要 `pip install zstandard`，装上后全绿）
+- devkit：`207 passed`
+- macapp：`xcodebuild test` 全绿（见本条上方的实测输出，数字随本轮测试文件增加）
+
+**没动的与原因**
+
+- 桌宠 / 动态壁纸客户端、TouchBar、3D 模型、真实 STT/TTS：本轮只做 A7 与执行循环，
+  其余按计划继续，未动代码。
+- `macapp/Resources/Core` 不进仓库（.gitignore），构建前先跑一次 PyInstaller
+  （`.venv-rebuild/bin/python -m PyInstaller core/scripts/xijian-api.spec --distpath macapp/build/dist`，
+  再 ditto 到 Resources/Core）。
+
+---
+
 ## 维护约定
 
 - 每次改完一个章节，**当日**补一条到本文件，格式：日期 + 章节 + 改动清单 + 没动的与原因
 - 不要再新建别的笔记文件——都进这里，保持单一来源
 - 跨章节的设计决策（比如 A5.x 怎么挡 critical）写到对应章节下"跨章节联动点"
 - 文档里的 `[TODO]` 实际化之后，从 v2 文档摘掉，并在本文件留一行"摘除记录"
-
----
-
-## 2026-09-12 · B 节：macOS Touch Bar 基本控件
-
-### 改动清单
-
-- 新增 `macapp/Sources/Services/TouchBarController.swift`（XiJianKit 内）：
-  - 单例 `TouchBarController.shared`（`@MainActor`）
-  - `NSTouchBarDelegate` 实现，定义 5 个 `NSTouchBarItem.Identifier`：
-    - 标签切换（4 段：`对话 / 角色 / 世界 / 设置`）
-    - Core 状态（点击 = 重启 Core）
-    - 查看日志
-    - 新会话（仅聊天页可见）
-    - 发送 / 停止（仅聊天页可见，按 `isStreaming` 切换）
-  - `withObservationTracking` 循环观察 `AppViewModel.selectedTab` + `CoreManager.state`，变化时直接改 `NSCustomTouchBarItem.view` 的 `title` / `image` / `tint` / `isHidden` / `selectedSegment`，**不重建 Touch Bar**。
-  - 6 个 `Notification.Name` 解耦桥接到主窗口 UI（`xijianRequestSendDraft` / `…StopStreaming` / `…NewChatSession` / `…ViewLogs` / `…RestartCore` / `xijianChatStateChanged`）。
-- `macapp/Sources/App.swift`：
-  - `applicationDidFinishLaunching` 调 `TouchBarController.shared.startObserving()`，并订阅 `NSWindow.didBecomeKeyNotification` 在主窗口首次 key 时挂上 `window.touchBar`。
-  - 订阅两个全局 Touch Bar 通知（重启 Core / 查看日志），闭包 + `MainActor.assumeIsolated` 桥接 `@MainActor` 静态方法。
-  - `applicationWillTerminate` 调 `stopObserving()` 并清理持有的通知观察者 token。
-- `macapp/Sources/Views/ChatView.swift`：
-  - 监听 3 个聊天页专属通知（发送 / 停止 / 新会话），复用既有 `send()` / `viewModel.stopStreaming()` / `viewModel.newSession()`。
-  - `onChange(of: viewModel.isStreaming)` + `onAppear` 上报 `xijianChatStateChanged`，让 Touch Bar 实时反映「发送 ↔ 停止」切换。
-- 文档同步：
-  - `Dev. Function List功能清单v2.md` B1：补 Touch Bar 基本控件的用户故事、AC、边界、技术视角（B2 iOS Dynamic Island 仍为占位）。
-  - `Dev.md` 4.4.1 平台特性：TouchBar 从 `NSTouchBar` 单字标记改为「✅ 基本控件已实现」并列出 4 类按钮。
-
-### 没动的与原因
-
-- **iOS Dynamic Island（B2）**：iOS 客户端尚未启动；`macapp.md` / `api.md` 等无 iOS 入口，本节保持占位，iOS 端规划时再展开。
-- **Touch Bar 自定义面板（用户可拖拽配置）**：当前实现 `customizationAllowedItemIdentifiers = []`，5 个按钮固定位置。理由：(1) 基本需求已满足；(2) 自定义面板需要稳定 ID + 文案 + 图标三件套，对「基本」阶段是噪音；(3) 后续要扩展时（增加更多 item）再开启更顺。
-- **Touch Bar 在 `ChatView` 内的草稿输入同步（输入空时禁用「发送」）**：当前实现是「按了再说」，`send()` 内部 `text.isEmpty` 直接 `return`。理由：ChatViewModel 是 ContentView 的 `@State` 实例（非单例），把它提升到全局会让"一窗口多 ChatViewModel"语义塌陷；当前文案与 `AppKit` 控件能力不冲突（按钮不显灰但按下无害）。后续若要"按钮 enable 联动"再单独 refactor。
-- **macOS 14 部署目标**：本实现只用 `NSTouchBar`（10.12.2+）+ `withObservationTracking`（iOS 17 / macOS 14+）+ `NSSegmentedControl` 等老 API，不引入新部署目标。
-- **`Dev.md` 4.4.1 中「自建灵动岛」行未动**：本节聚焦 Touch Bar；灵动岛（自建 NSScreen 顶栏）是另一条独立路径，保持原状。
-
-## CN 网络加速：从「有个开关」变成「真的能用」
-
-这一节记的是 2026-11-14 这一轮改的东西，以及为什么。
-
-### 之前是什么样
-
-- `CNNetworkAdapter` 里的 `ghMirrors` 是四个手写的前缀，`githubURL()` 永远取
-  `first` —— 第一个不通，整条链就断。
-- `npmRegistry()` / `pypiIndexURL()` 的返回值**没有任何调用方**，只在界面上
-  显示成一行字。
-- 「跳过 TLS 验证」是个假开关：`configureRequest` 只是往请求里塞了个
-  `X-No-CA-Verify` 头，`HermesInstaller` 里的 `noCAVerify` 参数连注释都是
-  「WARNING」，**什么都没做**。界面却给了用户一个能勾的框。
-- 测速按钮测的是镜像首页的延迟，测完**不选任何一个源**。
-
-### 现在的样子
-
-- 候选表来自 [hermes-cn](https://github.com/Mofan2020/hermes-cn) 的实测结论：
-  PyPI 六个（清华 / 中科大 / 阿里云 / 腾讯云 / 北外 / 华为云）、Git 仓库镜像
-  五个、raw 代理两个。每条都带**探测地址**。
-- 探测**串行**做。并发抢带宽会把可用的源误判成不可用 —— 这是 hermes-cn
-  踩过的坑。
-- Git 源用 `git ls-remote` 判，**必须真的拿到 refs**。只看 HTTP 200 会把
-  「返回反爬挑战页」的代理判成可用，而 clone 只会得到一个空仓库。
-- 探测的是**目标资源本身**（hermes-agent 仓库），不是拿小样本仓库去探 ——
-  节点同步过小仓库不代表同步了 hermes-agent。
-- 选出来的源会真的用上：
-  - 安装 / 更新下载：先换成 github.com 的 archive 地址再套镜像
-    （国内镜像代理的是后者，套在 api.github.com 上取不到东西）；
-  - `hermes` 子进程：注入 `UV_INDEX_URL` / `PIP_INDEX_URL` /
-    `npm_config_registry` / `HERMES_RAW_BASE` 以及 git 的 `insteadOf`。
-- 假开关删掉了：模型、设置键、界面三处都不再有「跳过 TLS 校验」。
-  要改网络环境走代理，那条路是干净的。
-
-### 顺手修的两个
-
-- **三语 i18n 之前根本没生效。** `loc()` 读的是 `Bundle.xiJianManager`
-  （框架自己的 bundle），而 String Catalog 只在 App target 的 resources 里，
-  框架里找不到 → 所有 `loc()` 都返回中文原文。现在 catalog 同时进 Kit
-  target。
-- **`restart()` 之后进程状态是「崩了」。** 旧进程的退出通知故意延了 100
-  毫秒，等它到的时候新进程已经起来了、状态是 running，旧通知再把状态改成
-  crashed。现在终止通知带着进程本身来，只认当前那个进程。
-  这条测试是**间歇红**的竞态（`HermesProcessTests.test_restart_preservesProcessIdentity`）：
-  旧实现连跑 10 次红 8 次、过一次两次就撞上了；改完 10 次全绿。
-
-### 还没做的
-
-- 代理（用户自己有梯子时的 `HTTP_PROXY` / `HTTPS_PROXY`）没进界面。
-- 探测到「不通」时没有提示，只是方案为空、全部直连
-- hermes-cn 的 `doctor` 那种「整体体检」还没接。
-
-## 2026-11-14 gateway 端口不再写死 9119
-
-XiJian 启动 Hermes gateway 原来把 `--port 9119` 写死。本机那个端口常年被
-别的进程占着，gateway 起不来，界面只能一直转。
-
-现在启动前先抢一个空端口（`bind 127.0.0.1:0`，记下号就放开），把它交给
-hermes，dashboard 跟着这个端口走。`HermesCommandRunner.findFreePort()` 抢
-5 次都抢不到就返回 0，调用方报错退出 —— 不再拿 9119 兜底，兜底等于带着一个
-撞车的端口起来。
-
-### 顺手修掉的
-
-- `DarwinSocket.close(handle)` 里调 `close(handle)`：Swift 把这个名字解析成
-  它自己，无限递归、栈溢出，测试进程直接崩（xcodebuild 只报「意外退出」，
-  看不到崩在哪）。改成 `Darwin.close(handle)`，方法名也换成 `closeSocket`。
-- `HermesProcessTests.test_healthCheck_usesInjectedCheck`：它一边断言健康
-  检查、一边让 stop 任务并发地停进程，两个任务在赛跑，量到的是调度不是健康
-  检查。stop 挪到断言之后。
-
-### 9119 是 dashboard 的端口，不是消息网关的
-
-消息网关（QQ／微信／钉钉）根本不占 HTTP 端口，dashboard 才是那个 web 界面。
-原来的 `hermes cli --port 9119 gateway start` 这条命令**根本不存在**。
-
-- 消息网关：`hermes gateway run`（前台，XiJian 盯着它）／`hermes gateway start`
-  （系统服务托管时用，前台那个会拒绝起第二个 dispatcher）。
-- dashboard：`hermes dashboard --port N --host 127.0.0.1 --no-open`。
-- 端口不用猜：`hermes dashboard --status` 的输出里带着 `--port 9119`，
-  解析出来就是已经在跑的那个 dashboard 的端口。
-
-### 命令表对着 `hermes --help` 重写
-
-以前命令表里有三条**根本不存在**的 Hermes 命令：`profile list`、`profile use`、
-`skill install`。点了必然回一句 unrecognized arguments。
-
-- profile 是**全局参数** `-p <名字>`，得放在子命令前面：`hermes -p ops gateway run`。
-- 技能在 `hermes skills` 下面（list／install／search…）。
-- 补上的命令：doctor／status／cron list／cron doctor／sessions list／
-  memory status／skills list／update。
-- 聊天：`hermes -p <profile> chat -q "..." --oneshot`（以前写的
-  `gateway start --profile X --message Y --once`，Hermes 没这条命令）。
-
-### 还没做的
-
-- 代理（用户自己有梯子时的 `HTTP_PROXY` / `HTTPS_PROXY`）还没进界面。
-- 这批命令接到界面上了：侧边栏多了「运维」页，每条命令一个按钮，跑完把
-  输出摊开（可选中复制）。

@@ -31,19 +31,19 @@ extension Color {
 /// 主题设置 — 高度个性化：主题色、深浅色、气泡样式、字体大小等。
 /// UserDefaults 持久化，通过 @Observable 注入环境。
 @Observable
-public final class ThemeSettings: @unchecked Sendable {
+public final class ThemeSettings {
     public static let shared = ThemeSettings()
 
     // MARK: 枚举
 
     /// 外观模式
-    public enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
+    enum AppearanceMode: String, CaseIterable, Identifiable {
         case system = "跟随系统"
         case light = "浅色"
         case dark = "深色"
-        public var id: String { rawValue }
+        var id: String { rawValue }
         /// 本地化显示名（rawValue 为持久化存储值，展示时用 displayName）
-        public var displayName: String {
+        var displayName: String {
             switch self {
             case .system: return loc("跟随系统")
             case .light: return loc("浅色")
@@ -53,13 +53,13 @@ public final class ThemeSettings: @unchecked Sendable {
     }
 
     /// 气泡样式
-    public enum BubbleStyle: String, CaseIterable, Identifiable, Sendable {
+    enum BubbleStyle: String, CaseIterable, Identifiable {
         case rounded = "圆角"
         case outlined = "描边"
         case flat = "扁平"
-        public var id: String { rawValue }
+        var id: String { rawValue }
         /// 本地化显示名（rawValue 为持久化存储值，展示时用 displayName）
-        public var displayName: String {
+        var displayName: String {
             switch self {
             case .rounded: return loc("圆角")
             case .outlined: return loc("描边")
@@ -69,19 +69,13 @@ public final class ThemeSettings: @unchecked Sendable {
     }
 
     /// 主题色预设
-    public struct AccentPreset: Identifiable, Sendable {
-        public let id: String
-        public let name: String
-        public let hex: String
-
-        public init(id: String, name: String, hex: String) {
-            self.id = id
-            self.name = name
-            self.hex = hex
-        }
+    struct AccentPreset: Identifiable {
+        let id: String
+        let name: String
+        let hex: String
     }
 
-    public static let presets: [AccentPreset] = [
+    static let presets: [AccentPreset] = [
         AccentPreset(id: "violet", name: "隙间紫", hex: "#8B5CF6"),
         AccentPreset(id: "sakura", name: "樱花粉", hex: "#F472B6"),
         AccentPreset(id: "mint", name: "薄荷绿", hex: "#34D399"),
@@ -97,27 +91,27 @@ public final class ThemeSettings: @unchecked Sendable {
     // MARK: 属性（didSet 持久化）
 
     /// 主题色（十六进制）
-    public var accentHex: String {
+    var accentHex: String {
         didSet { UserDefaults.standard.set(accentHex, forKey: XJDefaultsKey.themeAccentHex) }
     }
 
     /// 是否使用自定义主题色（覆盖预设）
-    public var useCustomAccent: Bool {
+    var useCustomAccent: Bool {
         didSet { UserDefaults.standard.set(useCustomAccent, forKey: XJDefaultsKey.themeCustomAccent) }
     }
 
     /// 外观模式
-    public var appearanceMode: AppearanceMode {
+    var appearanceMode: AppearanceMode {
         didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: XJDefaultsKey.themeAppearance) }
     }
 
     /// 气泡样式
-    public var bubbleStyle: BubbleStyle {
+    var bubbleStyle: BubbleStyle {
         didSet { UserDefaults.standard.set(bubbleStyle.rawValue, forKey: XJDefaultsKey.themeBubbleStyle) }
     }
 
     /// 基础字号
-    public var fontSize: Double {
+    var fontSize: Double {
         didSet {
             let clamped = min(max(fontSize, 10), 28)
             if fontSize != clamped { fontSize = clamped; return }
@@ -126,7 +120,7 @@ public final class ThemeSettings: @unchecked Sendable {
     }
 
     /// 气泡圆角
-    public var cornerRadius: Double {
+    var cornerRadius: Double {
         didSet {
             let clamped = min(max(cornerRadius, 0), 24)
             if cornerRadius != clamped { cornerRadius = clamped; return }
@@ -135,7 +129,7 @@ public final class ThemeSettings: @unchecked Sendable {
     }
 
     /// 气泡透明度（0.5-1.0）
-    public var bubbleOpacity: Double {
+    var bubbleOpacity: Double {
         didSet {
             let clamped = min(max(bubbleOpacity, 0.4), 1.0)
             if bubbleOpacity != clamped { bubbleOpacity = clamped; return }
@@ -144,7 +138,7 @@ public final class ThemeSettings: @unchecked Sendable {
     }
 
     /// 是否显示时间戳
-    public var showTimestamps: Bool {
+    var showTimestamps: Bool {
         didSet { UserDefaults.standard.set(showTimestamps, forKey: XJDefaultsKey.themeShowTimestamps) }
     }
 

@@ -10,63 +10,43 @@ public final class AppViewModel {
 
     /// 侧边栏标签
     public enum Tab: String, CaseIterable, Identifiable {
-        case status = "状态"
-        case terminal = "终端"
-        case dashboard = "Dashboard"
-        case workspace = "Workspace"
-        case character = "角色"
+        case home = "首页"
+        case chat = "对话"
+        case inbox = "收件箱"
+        case characters = "角色"
+        case worlds = "世界"
+        case desktop = "桌面"
+        case packs = "资源包"
         case memory = "记忆"
-        case mcp = "MCP"
-        case skills = "Skills"
-        case tokens = "Tokens"
-        case network = "网络"
-        case theme = "主题"
-        case models = "模型"
-        case advanced = "高级"
-        case ops = "运维"
-        case agents = "Agents"
         case settings = "设置"
 
         public var id: String { rawValue }
 
-        public var displayName: String {
+        /// 本地化显示名
+        var displayName: String {
             switch self {
-            case .status: return loc("状态")
-            case .terminal: return loc("终端")
-            case .dashboard: return loc("Dashboard")
-            case .workspace: return loc("Workspace")
-            case .character: return loc("角色")
+            case .home: return loc("首页")
+            case .chat: return loc("对话")
+            case .inbox: return loc("收件箱")
+            case .characters: return loc("角色")
+            case .worlds: return loc("世界")
+            case .desktop: return loc("桌面")
+            case .packs: return loc("资源包")
             case .memory: return loc("记忆")
-            case .mcp: return loc("MCP")
-            case .skills: return loc("Skills")
-            case .tokens: return loc("Tokens")
-            case .network: return loc("网络")
-            case .theme: return loc("主题")
-            case .models: return loc("模型")
-            case .advanced: return loc("高级")
-            case .ops: return loc("运维")
-            case .agents: return loc("Agents")
             case .settings: return loc("设置")
             }
         }
 
-        public var icon: String {
+        var icon: String {
             switch self {
-            case .status: return "circle.fill"
-            case .terminal: return "terminal.fill"
-            case .dashboard: return "globe"
-            case .workspace: return "folder.fill"
-            case .character: return "person.crop.circle"
+            case .home: return "house.fill"
+            case .chat: return "bubble.left.and.bubble.right"
+            case .inbox: return "tray.full"
+            case .characters: return "person.2"
+            case .worlds: return "globe.asia.australia"
+            case .desktop: return "desktopcomputer"
+            case .packs: return "shippingbox"
             case .memory: return "brain.head.profile"
-            case .mcp: return "server.rack"
-            case .skills: return "shippingbox"
-            case .tokens: return "chart.bar"
-            case .network: return "network"
-            case .theme: return "paintbrush"
-            case .models: return "cpu"
-            case .advanced: return "slider.horizontal.3"
-            case .ops: return "wrench.and.screwdriver"
-            case .agents: return "person.3"
             case .settings: return "gearshape"
             }
         }
@@ -74,17 +54,70 @@ public final class AppViewModel {
 
     // MARK: 导航
 
-    public var selectedTab: Tab = .status
+    public var selectedTab: Tab = .home
+
+    // MARK: 全局聊天参数（UserDefaults 持久化）
+
+    var temperature: Double {
+        didSet {
+            let clamped = min(max(temperature, 0), 2)
+            if temperature != clamped { temperature = clamped; return }
+            UserDefaults.standard.set(temperature, forKey: XJDefaultsKey.chatTemperature)
+        }
+    }
+
+    var maxTokens: Int {
+        didSet {
+            // 上限 1M token（1_048_576），覆盖长上下文远程模型。
+            let clamped = min(max(maxTokens, 64), 1_048_576)
+            if maxTokens != clamped { maxTokens = clamped; return }
+            UserDefaults.standard.set(maxTokens, forKey: XJDefaultsKey.chatMaxTokens)
+        }
+    }
+
+    /// 是否启用记忆召回
+    var recallEnabled: Bool {
+        didSet { UserDefaults.standard.set(recallEnabled, forKey: XJDefaultsKey.chatRecall) }
+    }
+
+    /// 默认角色（发送聊天时注入 character_id）
+    var selectedCharacterID: String? {
+        didSet { UserDefaults.standard.set(selectedCharacterID, forKey: XJDefaultsKey.chatCharacter) }
+    }
+
+    /// 默认世界（发送聊天时注入 world_id）
+    var selectedWorldID: String? {
+        didSet { UserDefaults.standard.set(selectedWorldID, forKey: XJDefaultsKey.chatWorld) }
+    }
 
     // MARK: 全局错误
 
-    public var showError: Bool = false
-    public var errorMessage: String?
+    var errorMessage: String?
+    var showError = false
 
-    public init() {}
+    // MARK: 初始化
 
-    public func reportError(_ message: String) {
+    init() {
+        let defaults = UserDefaults.standard
+        temperature = defaults.object(forKey: XJDefaultsKey.chatTemperature) as? Double ?? 0.7
+        maxTokens = defaults.object(forKey: XJDefaultsKey.chatMaxTokens) as? Int ?? 2048
+        recallEnabled = defaults.object(forKey: XJDefaultsKey.chatRecall) as? Bool ?? true
+        selectedCharacterID = defaults.string(forKey: XJDefaultsKey.chatCharacter)
+        selectedWorldID = defaults.string(forKey: XJDefaultsKey.chatWorld)
+    }
+
+    // MARK: 错误呈现
+
+    func presentError(_ message: String) {
         errorMessage = message
         showError = true
+    }
+
+    func presentError(_ error: Error) {
+        if let apiError = error as? APIError {
+            presentError(apiError.message)
+        } else {
+            presentError(error.localizedDescription)
+        }
     }
 }

@@ -19,7 +19,7 @@ struct DynamicCodingKeys: CodingKey {
 }
 
 /// 任意 JSON 值，用于解码结构不固定的响应字段
-enum JSONValue: Codable, Hashable {
+public enum JSONValue: Codable, Hashable {
     case string(String)
     case number(Double)
     case bool(Bool)
@@ -27,25 +27,25 @@ enum JSONValue: Codable, Hashable {
     case array([JSONValue])
     case object([String: JSONValue])
 
-    var stringValue: String? {
+    public var stringValue: String? {
         if case .string(let s) = self { return s }
         if case .number(let n) = self { return n.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(n)) : String(n) }
         if case .bool(let b) = self { return b ? "true" : "false" }
         return nil
     }
 
-    var doubleValue: Double? {
+    public var doubleValue: Double? {
         if case .number(let n) = self { return n }
         return nil
     }
 
-    var boolValue: Bool? {
+    public var boolValue: Bool? {
         if case .bool(let b) = self { return b }
         return nil
     }
 
     /// 以可读文本呈现（用于状态展示）
-    var displayText: String {
+    public var displayText: String {
         switch self {
         case .string(let s): return s
         case .number(let n): return n.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(n)) : String(n)
@@ -56,7 +56,7 @@ enum JSONValue: Codable, Hashable {
         }
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if let s = try? container.decode(String.self) { self = .string(s) }
         else if let n = try? container.decode(Double.self) { self = .number(n) }
@@ -67,7 +67,7 @@ enum JSONValue: Codable, Hashable {
         else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "无法解析 JSON 值") }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
         case .string(let s): try container.encode(s)
@@ -100,7 +100,7 @@ struct ModelInfo: Codable, Identifiable, Hashable {
         let loaded: Bool?
     }
 
-    var displayName: String {
+    public var displayName: String {
         let quant = xijian?.quant.map { " (\($0))" } ?? ""
         return "\(id)\(quant)"
     }
@@ -115,7 +115,7 @@ enum MessageRole: String, Codable, Hashable {
     case assistant
     case tool
 
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .system: return loc("系统")
         case .user: return loc("用户")
@@ -135,16 +135,16 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     let created_at: Double?
     let name: String?
 
-    var roleEnum: MessageRole { MessageRole(rawValue: role) ?? .user }
-    var isUser: Bool { role == "user" }
-    var isAssistant: Bool { role == "assistant" }
+    public var roleEnum: MessageRole { MessageRole(rawValue: role) ?? .user }
+    public var isUser: Bool { role == "user" }
+    public var isAssistant: Bool { role == "assistant" }
 
     /// 构造本地待发送消息
     /// 本地构造消息：自动生成唯一 id。
     /// 关键修复：此前本地消息 id 恒为 nil，而聊天列表 ForEach 以 id 为
     /// identity，导致所有本地消息共享同一身份、渲染互相覆盖（用户消息 /
     /// 回复 / 新消息"消失"的直接根因）。
-    init(role: String, content: String, sessionID: String? = nil) {
+    public init(role: String, content: String, sessionID: String? = nil) {
         self.init(
             id: UUID().uuidString,
             role: role,
@@ -154,7 +154,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     }
 
     /// 显式指定 id 的构造：流式更新时复用同一 id，保证 SwiftUI 身份稳定。
-    init(id: String?, role: String, content: String, sessionID: String? = nil) {
+    public init(id: String?, role: String, content: String, sessionID: String? = nil) {
         self.id = id
         self.object = nil
         self.session_id = sessionID
@@ -193,10 +193,10 @@ struct CharacterInfo: Codable, Identifiable, Hashable {
     let packSource: Bool?
     let packID: String?
 
-    var displayName: String { display_name ?? name ?? id }
-    var isLoaded: Bool { loaded ?? false }
-    var tagList: [String] { tags ?? [] }
-    var isFromPack: Bool { packSource ?? false }
+    public var displayName: String { display_name ?? name ?? id }
+    public var isLoaded: Bool { loaded ?? false }
+    public var tagList: [String] { tags ?? [] }
+    public var isFromPack: Bool { packSource ?? false }
 
     private enum CodingKeys: String, CodingKey {
         case id, object, name, display_name, persona_doc, voice_profile
@@ -210,7 +210,7 @@ struct CharacterInfo: Codable, Identifiable, Hashable {
 struct CharacterStateInfo: Codable, Hashable {
     let values: [String: JSONValue]
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         values = try container.decode([String: JSONValue].self)
     }
@@ -223,17 +223,17 @@ struct CharacterStateInfo: Codable, Hashable {
     subscript(key: String) -> JSONValue? { values[key] }
 
     /// 可读字段列表（按 key 排序，供展示）
-    var sortedEntries: [(key: String, value: JSONValue)] {
+    public var sortedEntries: [(key: String, value: JSONValue)] {
         values.sorted { $0.key < $1.key }.map { (key: $0.key, value: $0.value) }
     }
 
     /// 常用字段快捷读取
-    var intimacy: Double? { values["intimacy"]?.doubleValue }
-    var mood: Double? { values["mood"]?.doubleValue }
+    public var intimacy: Double? { values["intimacy"]?.doubleValue }
+    public var mood: Double? { values["mood"]?.doubleValue }
 
     /// A3.2 数值状态摘要（顶层含 values/max 块时可用；角色从未被状态系统
     /// 触碰时返回 nil，此时响应仅含 v1 文本字段）
-    var summary: CharacterStateSummary? {
+    public var summary: CharacterStateSummary? {
         CharacterStateSummary(from: self)
     }
 }
@@ -245,10 +245,10 @@ enum CharacterStatusDimension: String, CaseIterable, Identifiable {
     case health
     case mood
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
     /// 本地化显示名
-    var displayName: String {
+    public var displayName: String {
         switch self {
         case .hunger: return loc("饱食")
         case .thirst: return loc("饮水")
@@ -258,7 +258,7 @@ enum CharacterStatusDimension: String, CaseIterable, Identifiable {
     }
 
     /// SF Symbol（不依赖 SwiftUI，仅返回名称）
-    var iconName: String {
+    public var iconName: String {
         switch self {
         case .hunger: return "fork.knife"
         case .thirst: return "drop.fill"
@@ -287,7 +287,7 @@ struct CharacterStateSummary: Equatable {
     let activeBehavior: [JSONValue]?
     let modifiers: [String: JSONValue]?
 
-    init(
+    public init(
         values: [String: Double],
         max: [String: Double] = [:],
         status: String? = nil,
@@ -343,10 +343,10 @@ struct CharacterStateSummary: Equatable {
     }
 
     /// 是否处于 Critical（健康 ≤ 0，不可对话）
-    var isCritical: Bool { status == "critical" }
+    public var isCritical: Bool { status == "critical" }
 
     /// 状态本地化显示名
-    var statusDisplayName: String {
+    public var statusDisplayName: String {
         switch status {
         case "healthy": return loc("健康")
         case "hungry": return loc("饥饿")
@@ -374,12 +374,12 @@ struct CharacterStateLogEntry: Codable, Hashable {
     let created_at: Double?
 
     /// 维度显示名（未知字段回退原文）
-    var fieldDisplayName: String {
+    public var fieldDisplayName: String {
         CharacterStatusDimension(fieldName: field ?? "")?.displayName ?? field ?? loc("未知")
     }
 
     /// 来源本地化显示名
-    var reasonDisplayName: String {
+    public var reasonDisplayName: String {
         switch reason {
         case "tick": return loc("自然衰减")
         case "dialogue": return loc("对话")
@@ -391,14 +391,14 @@ struct CharacterStateLogEntry: Codable, Hashable {
     }
 
     /// 数值变化文本（"+12" / "-3"；缺失时为空）
-    var deltaText: String {
+    public var deltaText: String {
         guard let oldValue = old_value, let newValue = new_value else { return "" }
         let delta = newValue - oldValue
         return delta > 0 ? String(format: "+%.0f", delta) : String(format: "%.0f", delta)
     }
 
     /// 变化方向（用于着色：正 / 负 / 无变化）
-    var deltaSign: Int {
+    public var deltaSign: Int {
         guard let oldValue = old_value, let newValue = new_value else { return 0 }
         return newValue > oldValue ? 1 : (newValue < oldValue ? -1 : 0)
     }
@@ -406,7 +406,7 @@ struct CharacterStateLogEntry: Codable, Hashable {
 
 // MARK: - JSONValue 便捷访问
 
-extension JSONValue {
+public extension JSONValue {
     /// 数组值（供 active_behavior 等字段使用）
     var arrayValue: [JSONValue]? {
         if case .array(let arr) = self { return arr }

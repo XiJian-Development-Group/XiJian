@@ -471,6 +471,22 @@
         }
       }
     },
+    "Core 未连接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core is not connected"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core に接続されていません"
+          }
+        }
+      }
+    },
     "Core 目录": {
       "localizations": {
         "en": {
@@ -515,22 +531,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Core が予期せず終了しました（%@）。設定でログを確認するか、Core を再起動してください。"
-          }
-        }
-      }
-    },
-    "Dashboard": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dashboard"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ダッシュボード"
           }
         }
       }
@@ -693,22 +693,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "WebSocket 接続が切断されました：%@"
-          }
-        }
-      }
-    },
-    "Workspace": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Workspace"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ワークスペース"
           }
         }
       }
@@ -1037,22 +1021,6 @@
       }
     },
     "下午好，%@": {},
-    "不可用": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "unavailable"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用不可"
-          }
-        }
-      }
-    },
     "与角色实时语音通话": {
       "localizations": {
         "en": {
@@ -1693,22 +1661,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "情報"
-          }
-        }
-      }
-    },
-    "候选源": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Candidate sources"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "候補ソース"
           }
         }
       }
@@ -2953,22 +2905,6 @@
         }
       }
     },
-    "可用": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "available"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用可能"
-          }
-        }
-      }
-    },
     "可用 DevKit 导出资源包，或把 .7z/.zip 放入 Core 的 packs 目录后点击重新扫描": {
       "localizations": {
         "en": {
@@ -3145,38 +3081,6 @@
         }
       }
     },
-    "启用国内镜像": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use CN mirrors"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "国内ミラーを使用"
-          }
-        }
-      }
-    },
-    "启用国内镜像后可以测试各个源": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn on CN mirrors to test the sources"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "国内ミラーを有効にすると各ソースをテストできます"
-          }
-        }
-      }
-    },
     "启用记忆召回": {
       "localizations": {
         "en": {
@@ -3273,6 +3177,22 @@
         }
       }
     },
+    "回应失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to respond: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "応答に失敗しました：%@"
+          }
+        }
+      }
+    },
     "回应：%@": {
       "localizations": {
         "en": {
@@ -3290,22 +3210,6 @@
       }
     },
     "固定到首页": {},
-    "国内加速": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CN acceleration"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "国内アクセラレーション"
-          }
-        }
-      }
-    },
     "图片、视频、GIF 均支持，可选择是否模糊": {
       "extractionState": "stale",
       "localizations": {
@@ -4180,6 +4084,22 @@
         }
       }
     },
+    "已忽略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignored"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無視しました"
+          }
+        }
+      }
+    },
     "已恢复：%@": {
       "localizations": {
         "en": {
@@ -4240,6 +4160,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "許可済み"
+          }
+        }
+      }
+    },
+    "已接受": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accepted"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受け入れました"
           }
         }
       }
@@ -4320,22 +4256,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "適用"
-          }
-        }
-      }
-    },
-    "开启后，安装和更新会走探测出来的镜像，Hermes 的子进程也会带上国内源的环境变量。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Once on, installs and updates go through the mirrors that answered, and Hermes subprocesses get the CN source environment variables."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有効にすると、インストールと更新は応答したミラーを経由し、Hermes の子プロセスにも国内ソースの環境変数が渡されます。"
           }
         }
       }
@@ -4452,22 +4372,6 @@
         }
       }
     },
-    "当前方案": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Current plan"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "現在のプラン"
-          }
-        }
-      }
-    },
     "当前节点：%@": {
       "localizations": {
         "en": {
@@ -4544,6 +4448,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "気分"
+          }
+        }
+      }
+    },
+    "忽略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignore"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無視"
           }
         }
       }
@@ -4688,6 +4608,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "感情ベースライン：%@"
+          }
+        }
+      }
+    },
+    "想和你聊几句": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to talk to you"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "少し話したい"
+          }
+        }
+      }
+    },
+    "想和你通话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to call you"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたと通話したい"
           }
         }
       }
@@ -4920,6 +4872,22 @@
         }
       }
     },
+    "拒绝": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decline"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断る"
+          }
+        }
+      }
+    },
     "拦截原因：%@": {
       "localizations": {
         "en": {
@@ -4996,6 +4964,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "チャレンジの有効期限が切れました"
+          }
+        }
+      }
+    },
+    "接受": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受け入れる"
           }
         }
       }
@@ -5177,6 +5161,38 @@
         }
       }
     },
+    "收件箱": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inbox"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受信箱"
+          }
+        }
+      }
+    },
+    "收件箱加载失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load inbox: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受信箱の読み込みに失敗しました：%@"
+          }
+        }
+      }
+    },
     "数据管理": {
       "localizations": {
         "en": {
@@ -5303,22 +5319,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "新しいフィールド名"
-          }
-        }
-      }
-    },
-    "新建": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新規"
           }
         }
       }
@@ -5916,22 +5916,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "サーバーが認識できないレスポンスを返しました。"
-          }
-        }
-      }
-    },
-    "未保存": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsaved"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未保存"
           }
         }
       }
@@ -6628,22 +6612,6 @@
         }
       }
     },
-    "测速": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Test sources"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ソースをテスト"
-          }
-        }
-      }
-    },
     "海洋蓝": {
       "extractionState": "stale",
       "localizations": {
@@ -6657,6 +6625,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "オーシャンブルー"
+          }
+        }
+      }
+    },
+    "消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メッセージ"
           }
         }
       }
@@ -7444,6 +7428,22 @@
         }
       }
     },
+    "等待回应": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for reply"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返信待ち"
+          }
+        }
+      }
+    },
     "等待接通…": {
       "localizations": {
         "en": {
@@ -7488,22 +7488,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "レベルフィルター"
-          }
-        }
-      }
-    },
-    "终端": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminal"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ターミナル"
           }
         }
       }
@@ -7829,6 +7813,22 @@
         }
       }
     },
+    "角色主动发来的消息与通话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages and calls initiated by characters"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターから届いたメッセージと通話"
+          }
+        }
+      }
+    },
     "角色加载失败，请确认 Core 已启动": {
       "localizations": {
         "en": {
@@ -7857,6 +7857,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "キャラクターのステータスはまだ初期化されていません（ステータス記録なし）"
+          }
+        }
+      }
+    },
+    "角色想找你说话或来电时会出现在这里，也会弹系统通知": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages and calls from characters appear here, with a system notification"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターからのメッセージや通話はここに表示され、システム通知も届きます"
           }
         }
       }
@@ -8582,6 +8598,22 @@
         }
       }
     },
+    "还没有主动消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No messages yet"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだメッセージはありません"
+          }
+        }
+      }
+    },
     "还没有固定的角色": {},
     "还没有角色": {
       "localizations": {
@@ -8627,22 +8659,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "リソースパックはまだありません"
-          }
-        }
-      }
-    },
-    "还没测过": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "not tested yet"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未テスト"
           }
         }
       }
@@ -9000,6 +9016,22 @@
         }
       }
     },
+    "通知": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知"
+          }
+        }
+      }
+    },
     "通知权限": {
       "localizations": {
         "en": {
@@ -9028,6 +9060,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "通知権限は自発的な通話に使用され、バックグラウンド活動は動的壁紙・自発的な通話・デスクトップペットなどに使用されます。拒否しても基本機能に影響はありません。"
+          }
+        }
+      }
+    },
+    "通知设置保存失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save notification settings: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知設定の保存に失敗しました：%@"
           }
         }
       }
@@ -9221,22 +9269,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "かけ直す"
-          }
-        }
-      }
-    },
-    "重新载入": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reload"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "再読込"
           }
         }
       }
@@ -9725,242 +9757,1442 @@
         }
       }
     },
-    "运维": {
+    "桌面": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Operations"
+            "value": "Desktop"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オペレーション"
+            "value": "デスクトップ"
           }
         }
       }
     },
-    "Hermes 运维": {
+    "桌宠": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hermes Operations"
+            "value": "Desktop pet"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hermes オペレーション"
+            "value": "デスクトップペット"
           }
         }
       }
     },
-    "体检": {
+    "会飞": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Doctor"
+            "value": "Can fly"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "診断"
+            "value": "飛べる"
           }
         }
       }
     },
-    "总状态": {
+    "可以捣乱": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Overall status"
+            "value": "Can play tricks"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "全体ステータス"
+            "value": "いたずらできる"
           }
         }
       }
     },
-    "定时任务": {
+    "「可以捣乱」需要辅助功能权限": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scheduled jobs"
+            "value": "\"Can play tricks\" needs Accessibility permission"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "定時タスク"
+            "value": "「いたずらできる」にはアクセシビリティ権限が必要です"
           }
         }
       }
     },
-    "定时任务体检": {
+    "动态壁纸": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Job doctor"
+            "value": "Dynamic wallpaper"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タスク診断"
+            "value": "动态壁紙"
           }
         }
       }
     },
-    "会话": {
+    "未启用": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sessions"
+            "value": "Not enabled"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "セッション"
+            "value": "無効"
           }
         }
       }
     },
-    "记忆状态": {
+    "放到桌面": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memory status"
+            "value": "Put on desktop"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "メモリ状態"
+            "value": "デスクトップに置く"
           }
         }
       }
     },
-    "技能": {
+    "设为壁纸": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skills"
+            "value": "Use as wallpaper"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スキル"
+            "value": "壁紙にする"
           }
         }
       }
     },
-    "升级 Hermes": {
+    "动作记录": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update Hermes"
+            "value": "Action log"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hermes を更新"
+            "value": "操作履歴"
           }
         }
       }
     },
-    "选一条命令": {
+    "还没有动作记录": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pick a command"
+            "value": "No actions yet"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コマンドを選択"
+            "value": "操作履歴はまだありません"
           }
         }
       }
     },
-    "跑完这里显示输出": {
+    "还没有角色在桌面上": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The output shows up here"
+            "value": "No character on the desktop yet"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "実行結果がここに表示されます"
+            "value": "デスクトップにキャラクターがまだいません"
           }
         }
       }
     },
-    "代理": {
+    "还没有启用动态壁纸": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proxy"
+            "value": "No dynamic wallpaper yet"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロキシ"
+            "value": "动态壁紙はまだありません"
           }
         }
       }
     },
-    "代理地址": {
+    "正在读取角色": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proxy address"
+            "value": "Loading characters"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "プロキシアドレス"
+            "value": "キャラクターを読み込み中"
           }
         }
       }
     },
-    "自己有梯子的时候填这里，Hermes 的子进程会带上这个代理。本机的地址不走代理。改完要重启网关才生效。": {
+    "显示在桌面": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fill this in when you have your own proxy. Hermes' child processes will use it. Local addresses never go through the proxy. Restart the gateway for it to take effect."
+            "value": "Show on desktop"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "自分のプロキシがあるときはここに入れてください。Hermes の子プロセスがこのプロキシを使います。ローカルのアドレスはプロキシを通りません。反映するにはゲートウェイを再起動してください。"
+            "value": "デスクトップに表示"
+          }
+        }
+      }
+    },
+    "点击鼠标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click mouse"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリック"
+          }
+        }
+      }
+    },
+    "键盘输入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type text"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー入力"
+          }
+        }
+      }
+    },
+    "按键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press key"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キー押下"
+          }
+        }
+      }
+    },
+    "移动窗口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move window"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィンドウ移動"
+          }
+        }
+      }
+    },
+    "打开应用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open app"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを開く"
+          }
+        }
+      }
+    },
+    "打开网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open page"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウェブページを開く"
+          }
+        }
+      }
+    },
+    "桌面同步失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop sync failed: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップ同期に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "添加桌宠失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to add desktop pet: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップペットの追加に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "切换桌宠失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to toggle desktop pet: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップペットの切り替えに失敗しました：%@"
+          }
+        }
+      }
+    },
+    "保存桌宠设置失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save desktop pet settings: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップペットの設定保存に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "删除桌宠失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to remove desktop pet: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップペットの削除に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "启用动态壁纸失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to enable dynamic wallpaper: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态壁紙の有効化に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "关闭动态壁纸失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to disable dynamic wallpaper: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态壁紙の無効化に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "Core 运行中 · %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core running · %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core 実行中 · %lld"
+          }
+        }
+      }
+    },
+    "Core 启动中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core starting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core 起動中"
+          }
+        }
+      }
+    },
+    "Core 准备中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core preparing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core 準備中"
+          }
+        }
+      }
+    },
+    "点一下重启 Core": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to restart Core"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タップで Core を再起動"
+          }
+        }
+      }
+    },
+    "形象与声音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look and voice"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビジュアルと声"
+          }
+        }
+      }
+    },
+    "3D 与立绘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D and portraits"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D と立ち絵"
+          }
+        }
+      }
+    },
+    "添加模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを追加"
+          }
+        }
+      }
+    },
+    "添加声音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add voice"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声を追加"
+          }
+        }
+      }
+    },
+    "声音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声"
+          }
+        }
+      }
+    },
+    "默认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デフォルト"
+          }
+        }
+      }
+    },
+    "使用中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In use"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
+          }
+        }
+      }
+    },
+    "动作库": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion library"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モーション"
+          }
+        }
+      }
+    },
+    "还没有绑定模型。VRM / GLB 需要先转成 USDZ 才能在应用内预览，立绘可直接看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No model bound yet. VRM / GLB need converting to USDZ for in-app preview; portraits preview directly."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルはまだありません。VRM / GLB は USDZ に変換するとアプリ内でプレビューできます。"
+          }
+        }
+      }
+    },
+    "还没有声音样本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No voice sample yet"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声サンプルはまだありません"
+          }
+        }
+      }
+    },
+    "这个格式不能直接预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This format cannot be previewed here"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この形式はプレビューできません"
+          }
+        }
+      }
+    },
+    "VRM / GLB 需要用外部工具转成 USDZ 后再导入，应用内只渲染 USDZ / SCN 与图片。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert VRM / GLB to USDZ with an external tool first; the app only renders USDZ / SCN and images."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VRM / GLB は外部ツールで USDZ に変換してから読み込んでください。アプリ内で描画できるのは USDZ / SCN と画像のみです。"
+          }
+        }
+      }
+    },
+    "资源加载失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load assets: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アセットの読み込みに失敗しました：%@"
+          }
+        }
+      }
+    },
+    "添加模型失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to add model: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルの追加に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "添加声音失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to add voice: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声の追加に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "启用失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to activate: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効化に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "删除失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to delete: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "削除に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "应急冻结": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency freeze"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急フリーズ"
+          }
+        }
+      }
+    },
+    "已冻结": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frozen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フリーズしました"
+          }
+        }
+      }
+    },
+    "角色的电脑操作已暂停。要清理状态并恢复，还是保持冻结？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The character's computer actions are paused. Clean up and restore, or stay frozen?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターの操作を停止しました。状態を整理して再開しますか、それともフリーズを保ちますか？"
+          }
+        }
+      }
+    },
+    "清理并恢复": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up and restore"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整理して再開"
+          }
+        }
+      }
+    },
+    "保持冻结": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stay frozen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フリーズを保つ"
+          }
+        }
+      }
+    },
+    "Core 未运行，无法执行安全终止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core is not running; cannot freeze"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core が動いていないためフリーズできません"
+          }
+        }
+      }
+    },
+    "用户按下应急快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User pressed the emergency shortcut"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急ショートカットが押されました"
+          }
+        }
+      }
+    },
+    "安全终止失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freeze failed: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フリーズに失敗しました：%@"
+          }
+        }
+      }
+    },
+    "应急快捷键": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emergency shortcut"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "緊急ショートカット"
+          }
+        }
+      }
+    },
+    "回写安全终止结果失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to send the freeze decision: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フリーズ結果の送信に失敗しました：%@"
+          }
+        }
+      }
+    },
+    "看屏幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look at screen"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面を見る"
+          }
+        }
+      }
+    },
+    "截图并让角色看到当前屏幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture the screen and let the character see it"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面を撮ってキャラクターに見せる"
+          }
+        }
+      }
+    },
+    "用两三句话描述这张屏幕截图：我在做什么，界面里有什么。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In two or three sentences, describe this screenshot: what am I doing, what is on screen."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスクリーンショットを2〜3文で説明してください：何をしているか、画面に何があるか。"
+          }
+        }
+      }
+    },
+    "（我看到的屏幕：%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(What I see on screen: %@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "（画面に見えているもの：%@）"
+          }
+        }
+      }
+    },
+    "没有找到可用的显示器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No display found"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用できるディスプレイがありません"
+          }
+        }
+      }
+    },
+    "屏幕截图编码失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to encode the screenshot"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スクリーンショットの変換に失敗しました"
+          }
+        }
+      }
+    },
+    "模型没有返回内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model returned nothing"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルから内容が返りませんでした"
+          }
+        }
+      }
+    },
+    "抓取屏幕失败：%@（请检查「屏幕录制」权限）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen capture failed: %@ (check Screen Recording permission)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面の取得に失敗しました：%@（画面収録の権限を確認してください）"
+          }
+        }
+      }
+    },
+    "角色操作桌面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Character desktop control"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターのデスクトップ操作"
+          }
+        }
+      }
+    },
+    "允许角色操作这台电脑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow characters to control this computer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターにこのコンピュータの操作を許可"
+          }
+        }
+      }
+    },
+    "角色发起的开应用、打开网页、截图、键鼠输入会由服务端安全规则放行后自动执行，并记入审计日志。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions a character initiates (launching apps, opening pages, screenshots, keyboard and mouse input) run automatically once the server's safety rules allow them, and are written to the audit log."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターが起こした操作（アプリ起動、ページを開く、スクリーンショット、キーボード・マウス入力）は、サーバーの安全ルールを通過した場合に自動実行され、監査ログに記録されます。"
+          }
+        }
+      }
+    },
+    "执行器运行中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executor running"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中"
+          }
+        }
+      }
+    },
+    "执行器已停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Executor stopped"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止中"
+          }
+        }
+      }
+    },
+    "已执行 %d 次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d actions executed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 件実行済み"
+          }
+        }
+      }
+    },
+    "键鼠输入需要「辅助功能」权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyboard and mouse input require Accessibility permission"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード・マウス入力にはアクセシビリティ権限が必要です"
+          }
+        }
+      }
+    },
+    "打开系统设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定を開く"
+          }
+        }
+      }
+    },
+    "世界导演": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "World director"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワールドディレクター"
+          }
+        }
+      }
+    },
+    "导演按固定间隔检查世界是否自洽，只调整天气与时段，不推进剧情。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The director checks the world for consistency at a fixed interval. It only adjusts weather and time of day, never advances the plot."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディレクターは一定間隔で世界の整合性を確認します。調整するのは天気と時間帯だけで、物語は進めません。"
+          }
+        }
+      }
+    },
+    "调度器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scheduler"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スケジューラー"
+          }
+        }
+      }
+    },
+    "运行中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中"
+          }
+        }
+      }
+    },
+    "已停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止中"
+          }
+        }
+      }
+    },
+    "间隔": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interval"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "間隔"
+          }
+        }
+      }
+    },
+    "跑一轮": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run a round"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 回実行"
+          }
+        }
+      }
+    },
+    "最近决策": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent decisions"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近の判断"
+          }
+        }
+      }
+    },
+    "没有改动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No changes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更なし"
+          }
+        }
+      }
+    },
+    "失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失敗：%@"
+          }
+        }
+      }
+    },
+    "调度器由环境变量控制，关闭时只能手动跑。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scheduler is controlled by an environment variable; when it is off you can only run manually."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スケジューラーは環境変数で制御されます。オフのときは手動実行のみ可能です。"
+          }
+        }
+      }
+    },
+    "%d 分钟": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d min"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 分"
+          }
+        }
+      }
+    },
+    "%d 秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d s"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 秒"
+          }
+        }
+      }
+    },
+    "本小时 %d/%d": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This hour %d/%d"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今時間 %d/%d"
+          }
+        }
+      }
+    },
+    "已熔断，等冷却结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Circuit open, waiting for cooldown"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーキットブレーカー作動中（冷却待ち）"
           }
         }
       }
