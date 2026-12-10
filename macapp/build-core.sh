@@ -35,12 +35,21 @@ CORE_DIR="${REPO_ROOT}/core"
 # included — store.py needs sqlite3, so it must not be excluded).
 SPEC_FILE="${REPO_ROOT}/core/scripts/xijian-api.spec"
 
-# conda 环境铁律：XiJian 项目必须用 xijianBase
+# 解释器：优先 conda 环境 xijianBase；没有就用仓库内的 .venv-rebuild（core 测试同款）。
+# 两者都允许，是为了让构建不依赖某台机器上有没有 conda —— 环境只影响打包用的
+# PyInstaller，不影响产物内容。
 PY="/opt/anaconda3/envs/xijianBase/bin/python"
 if [[ ! -x "${PY}" ]]; then
-    echo "ERROR: xijianBase 环境不存在: ${PY}" >&2
-    echo "请先创建: conda create -n xijianBase python=3.11" >&2
-    exit 1
+    if [[ -x "${REPO_ROOT}/.venv-rebuild/bin/python" ]]; then
+        PY="${REPO_ROOT}/.venv-rebuild/bin/python"
+        echo "==> xijianBase 不存在，改用仓库虚拟环境: ${PY}"
+    else
+        echo "ERROR: 找不到可用的 Python 解释器" >&2
+        echo "  期望其一：/opt/anaconda3/envs/xijianBase/bin/python" >&2
+        echo "            ${REPO_ROOT}/.venv-rebuild/bin/python" >&2
+        echo "  创建办法：python3 -m venv .venv-rebuild && .venv-rebuild/bin/pip install -e core pyinstaller" >&2
+        exit 1
+    fi
 fi
 
 BUILD_DIR="${MACAPP_DIR}/build"

@@ -1622,6 +1622,66 @@ UniformTypeIdentifiers）与标准库，没有新增第三方依赖，MIT 许可
   （`.venv-rebuild/bin/python -m PyInstaller core/scripts/xijian-api.spec --distpath macapp/build/dist`，
   再 ditto 到 Resources/Core）。
 
+## 2026-12-10 · 合入 main、界面四处修、构建自签
+
+### 任务来源
+用户指示：把 `rebuild/from-macapp-v1.0.0` 合进主分支（今后就在 main 上走），然后修
+四件事：欢迎页选远程 AI 没有引导、左侧菜单点了没反应且首页卡片信息太少、Core 启动
+不正常、没有 codesign 导致每次更新都要重授权限，并且要求签名以后每次发版自动做。
+
+### 已完成
+
+**合入主线**：`a23b794 合并 rebuild/from-macapp-v1.0.0 到 main`，分支随后停在
+`3a22c56`，main 继续往前。
+
+**欢迎页远程 AI 引导**：`OnboardingView` 的 `AISourceConfigSection(showsDetails:)`
+改成 true，引导页直接展开端点、密钥、模型三栏；新增
+`Sources/Models/ProviderPresets.swift`，预置 55 家提供商（国内、国际、本地服务），
+选中即填 baseURL 与模型示例，模型 ID 只在空的时候补，不覆盖用户已填的值。密钥仍只进
+钥匙串。
+
+**侧栏与首页**：侧栏每一项改成显式 `Button` 驱动 `selectedTab`，不再依赖 `List` 的
+selection 绑定（绑定点在图标或行空白处不生效，表现为「点哪个都没反应」），收件箱未读
+数改成自绘徽标。首页新增「当前内容」概览与卡片副标题：角色、世界、记忆、资源包的数量
+与前三个名字，四个接口分别拉，单个失败只影响自己那一行。
+
+**Core 启动**：
+- 端口文件等待与 token 等待拆开（120s / 30s），首启迁移与播种不再被 30s 误杀；
+- 端口超时的错误信息原来引用不存在的 `logLines`，改用 `recentLogs` 最近五条；
+- `build-core.sh` 的解释器不再写死 conda 的 `xijianBase`，缺失时回退仓库
+  `.venv-rebuild`，两者都没有才报错（本机就是没有 conda 的这台，之前直接构建失败）。
+- 实测：`macapp/build/core-dist/xijian-api/xijian-api --port 18978` 用临时数据目录与
+  预置 token 启动，日志走到「werkzeug 服务启动」，写出 `tmp/xijian-<pid>.port`，
+  `/healthz` 返回 `XIJIAN_OK_v1`，`/v1/xijian/characters` 带 token 返回空列表。
+  未预置 token 时按设计拒绝启动（`the API cannot start without a bearer token`）。
+
+**签名**：`Scripts/codesign-app.sh` + `build-macapp.sh` 默认调用，`--skip-sign` 显式跳过。
+三个坑，都是实测撞出来的：
+1. 钥匙串里同时有 `Skyc8266` 与 `skyc8266`，直接传名字报
+   `ambiguous (matches ...)`，签名整体失败。改成先把名字解析成证书指纹再传给 codesign。
+2. `--deep` 单签会在嵌套框架上留下 `nested code is modified or invalid`。改成按路径
+   深度从深到浅逐个签（mach-o 先于包它的 framework/app），外层 app 最后带 entitlements 签。
+3. 自签证书带 ServBay 中间 CA，codesign 自动生成的 designated requirement 是
+   「certificate root = H(叶子)」，而真正的 root 是 ServBay Root CA，于是校验永远报
+   `does not satisfy its designated Requirement`。显式传
+   `--requirements '=designated => certificate leaf = H"<指纹>"'`，签名就能满足自己。
+
+**验证**
+- macapp：`xcodebuild test` 213 tests, 0 failures
+- core：上一轮全量 2354 passed（本轮只动构建脚本，未改 Python）
+- 签名：`codesign --verify --deep --strict` 对 Release 版 app 通过，外层
+  `Authority=Skyc8266 → ServBay User CA`，内层 `Contents/Resources/Core/xijian-api`
+  同样 valid 并满足自身 DR
+
+### 没动的与原因
+- 没有启动 GUI 实测：开窗口会盖住用户正在用的窗口。签名版 app 的启动、
+  首启迁移、权限继承要用户自己点一次确认。
+- CI 不加签名：runner 上没有这张证书，签名只在本地 `build-macapp.sh` 里做。
+- 提供商列表里的 baseURL 是各家公开文档的 OpenAI 兼容端点，个别聚合站可能改域名；
+  端点字段可编辑，选错直接改。
+
+---
+
 ---
 
 ## 维护约定
