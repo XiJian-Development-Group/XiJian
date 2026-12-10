@@ -1317,6 +1317,40 @@ new file:   core/tests/test_xijian_scene_interactions.py  (810 行)
 
 ---
 
+## 2026-12-09 · 世界导演面板、配额显示、1.1.0 Alpha 发布
+
+**界面补完**
+
+- 世界详情新增「世界导演」分页：调度器状态、间隔、手动跑一轮、最近八条决策
+  （改了什么、为什么、失败错在哪）
+- 桌面页「角色操作桌面」显示本小时用量与熔断状态，接近上限时变橙
+- 新增 15 个三语键（总数 721）
+
+**版本与产物**
+
+`Config/Config.json` 的 `macOSUIApp` 提到 1.1.0，跑 `core/scripts/sync-versions.py`
+同步。`project.yml` 的 `MARKETING_VERSION` 之前一直没被这个脚本更新，因为它要求
+值带引号而这个文件写的是裸值，正则匹配不上，改了这么多次版本号其实一次都没同步
+过。已改成带引号形式。
+
+Core 用 `.venv-rebuild` 的 Python 走 PyInstaller 重新打包（`build-core.sh` 硬编码
+`/opt/anaconda3/envs/xijianBase`，这台机器上没有）→ `ditto` 覆盖 `Resources/Core`，
+确认内嵌的 `xijian-api` 里能找到 `speech_style`、`world_director`、`action_limits`。
+App 用 `build-macapp.sh --release --skip-core` 构建，Info.plist 是 1.1.0，
+产物 26MB zip，已作为 `macapp@v1.1.0` Pre-release 发布。
+
+**一个藏了很久的问题：App target 从来没被编译过**
+
+`xcodebuild test` 只编 `XiJianKit` 和测试目标，`Sources/App.swift`（app target 唯一
+的源文件）一次都没参与编译。所以里面用到的内部符号一直是不合法的，只是从来没被
+发现：`AppViewModel.Tab`、`selectedTab`、`InitiatedActionCenter.respondByID`、
+两个中心的 `attach`/`detach`、`TouchBarController` 整类、`AppDelegateBridge`。
+
+全部提到 public 后 Release 构建通过。教训写进 AGENTS.md：发版前必须跑一次
+`build-macapp.sh --release`，`xcodebuild test` 全绿不代表 app 能编出来。
+
+---
+
 ## 2026-12-09 · 桌面动作限流与熔断
 
 安全规则（`mcp_rules`）只回答「这个动作允不允许」，没人管「一小时内能做多少次」。
