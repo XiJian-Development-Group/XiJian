@@ -62,9 +62,31 @@ public struct ContentView: View {
         List(selection: $appVM.selectedTab) {
             Section(loc("功能")) {
                 ForEach(AppViewModel.Tab.allCases) { tab in
-                    Label(tab.displayName, systemImage: tab.icon)
-                        .tag(tab)
-                        .badge(tab == .inbox ? initiatedCenter.unreadCount : 0)
+                    // 用按钮而不是依赖 List 的 selection：selection 绑定在某些
+                    // 系统版本上点在文字以外的地方不生效，看起来就是「点了没反应」。
+                    Button {
+                        appVM.selectedTab = tab
+                    } label: {
+                        HStack {
+                            Label(tab.displayName, systemImage: tab.icon)
+                            Spacer()
+                            if tab == .inbox && initiatedCenter.unreadCount > 0 {
+                                Text("\(initiatedCenter.unreadCount)")
+                                    .font(.caption2)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.accentColor.opacity(0.2), in: Capsule())
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .tag(tab)
+                    .listRowBackground(
+                        appVM.selectedTab == tab
+                            ? RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.18))
+                            : nil
+                    )
                 }
             }
         }

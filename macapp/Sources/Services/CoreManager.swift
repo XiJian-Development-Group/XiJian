@@ -117,6 +117,9 @@ public final class CoreManager {
     var healthPollInterval: TimeInterval = 0.3
     /// token 文件等待超时（秒）
     var tokenTimeout: TimeInterval = 30
+    /// 端口文件的等待上限。Core 首次启动要跑旧数据迁移（可能几十秒），
+    /// 端口文件在迁移和播种之后才写，用 tokenTimeout 会误杀还在初始化的进程。
+    var portFileTimeout: TimeInterval = 120
 
     // MARK: - 初始化
 
@@ -327,8 +330,14 @@ public final class CoreManager {
         let actualPort = await waitForPortFile(pid: proc.processIdentifier, id: myID)
         guard myID == operationID else { return }
         guard let actualPort else {
-            if let p = process, p.isRunning { p.terminate() }
-            state = .error(loc("等待 Core 端口文件超时（%lld 秒内未生成 tmp/xijian-%lld.port）。请查看日志或尝试重启。", Int(tokenTimeout), Int(proc.processIdentifier)))
+            let stillRunning = process?.isRunning ?? false
+            if stillRunning { process?.terminate() }
+            let tail = recentLogs.suffix(5).map(\.message).joined(separator: " / ")
+            state = .error(loc("等待 Core 端口文件超时（%lld 秒内未生成 tmp/xijian-%lld.port，进程%@）。最近日志：%@",
+                               Int(portFileTimeout),
+                               Int(proc.processIdentifier),
+                               stillRunning ? loc("仍在运行，已结束它") : loc("已退出"),
+                               tail))
             return
         }
         activePort = actualPort
@@ -642,7 +651,7 @@ public final class CoreManager {
     ///（端口被占用时 Core 会自动换端口，真实端口通过该文件下发）
     private func waitForPortFile(pid: Int32, id: Int) async -> Int? {
         let portFile = runtimeTmpDirectory.appendingPathComponent("xijian-\(pid).port")
-        let deadline = Date().addingTimeInterval(tokenTimeout)
+        let deadline = Date().addingTimeInterval(portFileTimeout)
         while Date() < deadline {
             if id != operationID { return nil }
             if let data = try? Data(contentsOf: portFile),

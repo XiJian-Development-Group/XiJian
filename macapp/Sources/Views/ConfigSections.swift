@@ -234,33 +234,77 @@ struct AISourceConfigSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .remote:
-                if showsDetails {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextField(loc("API 端点"), text: Bindable(profile).remoteEndpoint)
-                            .textFieldStyle(.roundedBorder)
-                        SecureField(loc("连接密钥（Token）"), text: Bindable(profile).remoteToken)
-                            .textFieldStyle(.roundedBorder)
-                        Text(loc("连接密钥（Token），用于访问远程 API"))
+                VStack(alignment: .leading, spacing: 10) {
+                    // 提供商：预置模板，选完自动填端点，也可以完全自己写
+                    HStack(spacing: 8) {
+                        Text(loc("提供商"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        TextField(loc("模型 ID（暂不指定）"), text: Bindable(profile).remoteModelID)
-                            .textFieldStyle(.roundedBorder)
-                        Button {
-                            if let url = URL(string: "https://xijian.wiki.skyc8266.uk") {
-                                NSWorkspace.shared.open(url)
+                            .frame(width: 64, alignment: .leading)
+                        Picker("", selection: providerBinding) {
+                            Text(loc("自定义")).tag(ProviderPresets.customID)
+                            Divider()
+                            ForEach(ProviderPresets.all) { preset in
+                                Text(preset.name).tag(preset.id)
                             }
-                        } label: {
-                            Label(loc("查看帮助文档"), systemImage: "questionmark.circle")
-                                .font(.caption)
                         }
-                        .buttonStyle(.plain)
+                        .labelsHidden()
+                        .pickerStyle(.menu)
                     }
-                } else {
-                    Label(loc("使用远程 API；端点、Token 与模型 ID 可在设置页配置"), systemImage: "network")
-                        .font(.caption)
+
+                    TextField(loc("API 端点"), text: Bindable(profile).remoteEndpoint)
+                        .textFieldStyle(.roundedBorder)
+
+                    SecureField(loc("API 密钥"), text: Bindable(profile).remoteToken)
+                        .textFieldStyle(.roundedBorder)
+                    Text(loc("密钥只保存在本机钥匙串，不会上传。"))
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
+
+                    TextField(loc("模型 ID"), text: Bindable(profile).remoteModelID)
+                        .textFieldStyle(.roundedBorder)
+
+                    if let preset = currentPreset {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(loc("常见模型：%@", preset.modelHint))
+                            if let note = preset.note {
+                                Text(note)
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
+
+                    Button {
+                        if let url = URL(string: "https://xijian.wiki.skyc8266.uk") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    } label: {
+                        Label(loc("查看帮助文档"), systemImage: "questionmark.circle")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                }
+        }
+    }
+    }
+
+    /// 当前端点对应的预置；对不上就是「自定义」
+    private var currentPreset: ProviderPreset? {
+        ProviderPresets.preset(forBaseURL: profile.remoteEndpoint)
+    }
+
+    private var providerBinding: Binding<String> {
+        Binding(
+            get: { currentPreset?.id ?? ProviderPresets.customID },
+            set: { newValue in
+                guard let preset = ProviderPresets.preset(for: newValue) else { return }
+                profile.remoteEndpoint = preset.baseURL
+                // 模型 ID 只在空的时候补一个提示值，不覆盖用户已经填的
+                if profile.remoteModelID.trimmingCharacters(in: .whitespaces).isEmpty {
+                    profile.remoteModelID = preset.modelHint
                 }
             }
-        }
+        )
     }
 }

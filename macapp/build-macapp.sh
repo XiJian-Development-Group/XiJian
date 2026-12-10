@@ -12,6 +12,7 @@
 #     ./build-macapp.sh                 # 完整构建（Debug）
 #     ./build-macapp.sh --release       # Release 构建
 #     ./build-macapp.sh --skip-core     # 跳过 Core 重建（快速迭代 UI）
+#     ./build-macapp.sh --skip-sign      # 跳过自签（调试用，权限会丢）
 #     ./build-macapp.sh --clean         # 先清理构建缓存
 #
 # 产物
@@ -24,12 +25,14 @@ MACAPP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIGURATION="${CONFIGURATION:-Debug}"
 
 SKIP_CORE=0
+SKIP_SIGN=0
 CLEAN=0
 
 for arg in "$@"; do
     case "$arg" in
         --release) CONFIGURATION="Release" ;;
         --skip-core) SKIP_CORE=1 ;;
+        --skip-sign) SKIP_SIGN=1 ;;
         --clean) CLEAN=1 ;;
         -h|--help)
             sed -n '3,14p' "${BASH_SOURCE[0]}"
@@ -79,6 +82,16 @@ xcodebuild -project "${MACAPP_DIR}/XiJian.xcodeproj" \
            -scheme XiJian \
            -configuration "${CONFIGURATION}" \
            build
+
+# --- 签名（自签证书，保证升级后授权不丢） ----------------------------------
+
+APP_PATH="$(ls -d ~/Library/Developer/Xcode/DerivedData/XiJian-*/Build/Products/${CONFIGURATION}/XiJian.app 2>/dev/null | head -1 || true)"
+if [[ -n "${APP_PATH}" && "${SKIP_SIGN}" == "0" ]]; then
+    echo "==> 重新签名（自签证书）"
+    "${MACAPP_DIR}/Scripts/codesign-app.sh" "${APP_PATH}"
+else
+    echo "==> 跳过签名（--skip-sign）"
+fi
 
 # --- 定位产物 ---------------------------------------------------------------
 

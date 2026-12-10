@@ -130,6 +130,9 @@ def create_app(*, testing: bool = False, config: Config | None = None) -> Flask:
     try:
         from xijian_api.stubs import migration as migration_stub
 
+        # 迁移可能要几秒（旧库、大量条目），先落一行，否则启动日志里
+        # 「加载完 token 就没动静了」看不出是卡在这一步还是已经死了。
+        _LOGGER.info("开始旧数据迁移（legacy migration）")
         migration_result = migration_stub.migrate_legacy_data()
         _LOGGER.info(
             "legacy migration: migrated=%s conflicts=%d",

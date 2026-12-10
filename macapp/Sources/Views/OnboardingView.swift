@@ -164,9 +164,13 @@ private struct ConfigPageView: View {
                 .foregroundStyle(.secondary)
 
             XJSettingRow(title: loc("AI 功能来源")) {
-                AISourceConfigSection(showsDetails: false)
+                AISourceConfigSection(showsDetails: true)
             }
             .xjCard()
+
+            Text(loc("选远程 API 时，先选一个提供商，端点和模型示例会自动填好；密钥只存在本机钥匙串。"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: 640)
     }

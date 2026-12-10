@@ -17,6 +17,9 @@ struct HomeView: View {
     @State private var showCallSheet = false
     @State private var voiceCallVM: VoiceCallViewModel?
     @State private var selectedCharacterForCall: CharacterInfo?
+    /// 各功能的实时概况（角色数、世界数、记忆条数、资源包数）
+    @State private var cardDetails: [FunctionCard: String] = [:]
+    @State private var overviewLines: [String] = []
 
     var body: some View {
         ScrollView {
@@ -24,6 +27,12 @@ struct HomeView: View {
                 // 顶部问候区
                 greetingSection
                     .xjFadeUp()
+
+                // 当前内容概览
+                if !overviewLines.isEmpty {
+                    overviewSection
+                        .xjFadeUp(delay: 0.05)
+                }
 
                 // 功能入口卡片网格
                 VStack(alignment: .leading, spacing: XJSpacing.md) {
@@ -37,7 +46,7 @@ struct HomeView: View {
 
                     LazyVGrid(columns: gridColumns, spacing: XJSpacing.md) {
                         ForEach(FunctionCard.allCases) { card in
-                            FunctionCardView(card: card) {
+                            FunctionCardView(card: card, detail: cardDetails[card]) {
                                 handleFunctionTap(card)
                             }
                             .xjFadeUp(delay: 0.15 + Double(card.rawValue) * 0.05)
@@ -86,6 +95,26 @@ struct HomeView: View {
     ]
 
     // MARK: - 子视图
+
+    /// 概览：当前机器上都有什么（角色/世界/记忆/资源包的数量与名字）
+    private var overviewSection: some View {
+        VStack(alignment: .leading, spacing: XJSpacing.sm) {
+            Text(loc("当前内容"))
+                .font(.headline)
+            HStack(spacing: XJSpacing.md) {
+                ForEach(overviewLines, id: \.self) { line in
+                    Text(line)
+                        .font(.caption)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+                Spacer()
+            }
+        }
+        .padding(XJSpacing.md)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: XJRadius.card, style: .continuous))
+    }
 
     private var greetingSection: some View {
         VStack(alignment: .leading, spacing: XJSpacing.xs) {
@@ -259,6 +288,54 @@ struct HomeView: View {
         if characterVM.characters.isEmpty {
             await characterVM.refresh()
         }
+
+        await loadOverview()
+    }
+
+    /// 拉各模块的数量与名字，填进卡片和概览区。
+    /// 任何一个接口失败都只影响它自己那一行，不中断整体。
+    private func loadOverview() async {
+        guard let client = core.makeClient() else {
+            cardDetails = [:]
+            overviewLines = []
+            return
+        }
+
+        var details: [FunctionCard: String] = [:]
+        var lines: [String] = []
+
+        // 角色
+        if let characters = try? await client.listCharacters() {
+            let names = characters.prefix(3).map(\.displayName).joined(separator: "、")
+            details[.characters] = characters.isEmpty
+                ? loc("还没有角色")
+                : loc("%d 个角色 · %@", characters.count, names)
+            lines.append(loc("角色 %d 个", characters.count))
+        }
+
+        // 世界
+        if let worlds = try? await client.listWorlds() {
+            let names = worlds.prefix(3).compactMap(\.name).joined(separator: "、")
+            details[.worlds] = worlds.isEmpty
+                ? loc("还没有世界")
+                : loc("%d 个世界 · %@", worlds.count, names)
+            lines.append(loc("世界 %d 个", worlds.count))
+        }
+
+        // 记忆
+        if let entries = try? await client.listMemoryEntries(characterID: nil, limit: 200) {
+            details[.memory] = loc("%d 条记忆", entries.count)
+            lines.append(loc("记忆 %d 条", entries.count))
+        }
+
+        // 资源包
+        if let packs = try? await client.listPacks() {
+            details[.packs] = packs.isEmpty ? loc("还没有资源包") : loc("%d 个资源包", packs.count)
+            lines.append(loc("资源包 %d 个", packs.count))
+        }
+
+        cardDetails = details
+        overviewLines = lines
     }
 
     private func handleFunctionTap(_ card: FunctionCard) {
@@ -349,6 +426,8 @@ enum FunctionCard: Int, CaseIterable, Identifiable {
 
 struct FunctionCardView: View {
     let card: FunctionCard
+    /// 卡片底部的实时概况，例如「12 个角色 · Yuki、Neko…」
+    var detail: String? = nil
     let action: () -> Void
 
     @Environment(ThemeSettings.self) private var theme
@@ -376,6 +455,12 @@ struct FunctionCardView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                    if let detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(2)
+                    }
                 }
 
                 Spacer(minLength: 0)
