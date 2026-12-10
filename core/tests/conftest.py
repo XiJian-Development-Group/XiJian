@@ -192,6 +192,10 @@ def _reset_state(app):
         events_stub.reset_for_testing()
         from xijian_api.stubs import npcs as npcs_stub
         npcs_stub.reset_for_testing()
+        # A8 限流窗口是模块级的，必须每条用例清一次，否则整套跑下来会累积到
+        # 全局每小时配额上，后半段用例被莫名拒掉。
+        from xijian_api.stubs import action_limits as limits_stub
+        limits_stub.reset_for_testing()
         # ``overload.reset_for_testing()`` above cleared the action-handler
         # registry; reinstall the A4.2 → A5.4 cross-link so the
         # TestOverloadHandler cases in ``test_xijian_npcs`` see the

@@ -510,6 +510,12 @@ def report_result(
         record["status"] = status
         record["result"] = result or {}
 
+    # 熔断的输入：客户端回报的成功/失败要能被限流层看见，
+    # 否则「连续五次失败」这种情况永远触发不了熔断。
+    from xijian_api.stubs import action_limits
+
+    action_limits.record_result(record["status"] == PENDING_STATUS_EXECUTED)
+
     if pet_id and record["status"] == PENDING_STATUS_EXECUTED:
         log_pet_action(
             pet_id,

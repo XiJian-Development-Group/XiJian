@@ -90,6 +90,15 @@ def _enqueue(
     # 延迟初始化状态桶，避免在导入时修改 stubs.state 模块。
     if not hasattr(state, "mcp_pending_actions"):
         state.mcp_pending_actions = {}  # type: ignore[attr-defined]
+    # 限流与熔断：超配额或客户端已连续失败时，直接把这个动作拒掉，
+    # 并给出可读原因，好过让队列越积越长、同一失败重放几十遍。
+    from xijian_api.stubs import action_limits
+
+    try:
+        action_limits.check_allow(kind, world_id=world_id)
+    except action_limits.ActionLimitError as exc:
+        _LOGGER.warning("desktop action rejected (%s): %s", exc.scope, exc.reason)
+        raise ToolError(exc.reason) from exc
     action_id = gen_id("mcpact")
     record: dict[str, Any] = {
         "id": action_id,
@@ -102,6 +111,7 @@ def _enqueue(
         "result": None,
     }
     state.mcp_pending_actions[action_id] = record  # type: ignore[attr-defined]
+    action_limits.record_enqueued(world_id=world_id)
     _LOGGER.info("enqueued desktop action %s (kind=%s)", action_id, kind)
     # Best-effort WS push so the desktop client can react in real time
     # (A8 execution loop).  Same swallow-and-log posture as events.py.

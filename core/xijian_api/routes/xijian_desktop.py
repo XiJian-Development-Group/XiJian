@@ -324,6 +324,14 @@ def dispatch_pet_action(pet_id: str):
 # ---------------------------------------------------------------------------
 
 
+@bp.get("/v1/xijian/mcp/limits")
+def get_desktop_action_limits():
+    """桌面动作的配额与熔断状态（界面与排查用）。"""
+    from xijian_api.stubs import action_limits
+
+    return jsonify(action_limits.status())
+
+
 @bp.get("/v1/xijian/mcp/pending")
 def list_pending_actions():
     """轮询待执行动作（桌面客户端执行循环，A5.2）。
