@@ -16,6 +16,10 @@ final class WorldViewModel {
     /// 世界状态详情
     private(set) var state: WorldStateInfo?
 
+    /// A4 世界导演状态（选中世界的导演面板用）
+    private(set) var director: WorldDirectorStatus?
+    private(set) var isDirectorRunning = false
+
     private let core = CoreManager.shared
 
     // MARK: 列表
@@ -86,6 +90,31 @@ final class WorldViewModel {
         guard let client = core.makeClient() else { return }
         do {
             _ = try await client.updateWorldState(id, patchBody: patch)
+            await loadState(id)
+        } catch {
+            presentError(error)
+        }
+    }
+
+    // MARK: 世界导演（A4）
+
+    func loadDirector(_ id: String) async {
+        guard let client = core.makeClient() else { return }
+        do {
+            director = try await client.getWorldDirector(id)
+        } catch {
+            presentError(error)
+        }
+    }
+
+    /// 手动跑一轮导演，跑完重新拉状态（世界环境可能被改了）
+    func runDirector(_ id: String) async {
+        guard let client = core.makeClient() else { return }
+        isDirectorRunning = true
+        defer { isDirectorRunning = false }
+        do {
+            _ = try await client.runWorldDirector(id)
+            await loadDirector(id)
             await loadState(id)
         } catch {
             presentError(error)

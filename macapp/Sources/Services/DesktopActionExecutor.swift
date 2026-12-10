@@ -129,6 +129,10 @@ public final class DesktopActionExecutor: ObservableObject {
     @Published public private(set) var isRunning = false
     @Published public private(set) var lastError: String?
     @Published public private(set) var executedCount: Int = 0
+    /// 服务端配额用量（本小时）与熔断状态
+    @Published public private(set) var hourlyUsed: Int = 0
+    @Published public private(set) var hourlyLimit: Int = 0
+    @Published public private(set) var circuitOpen = false
     /// 最近若干条执行记录（界面展示用，新的在前）
     @Published public private(set) var recent: [String] = []
 
@@ -147,6 +151,7 @@ public final class DesktopActionExecutor: ObservableObject {
 
     private var client: APIClient?
     private var loop: Task<Void, Never>?
+    private var tickCount = 0
     private let interval: TimeInterval
     /// 每轮最多执行几条，防止模型一次塞满队列把机器占住
     private let batchLimit = 5
@@ -190,9 +195,22 @@ public final class DesktopActionExecutor: ObservableObject {
 
     // MARK: 一轮
 
+    /// 拉一次配额与熔断状态。失败不覆盖已有数字，也不弹错（只是显示用）。
+    private func refreshLimits(using client: APIClient) async {
+        guard let limits = try? await client.getDesktopActionLimits() else { return }
+        hourlyUsed = limits.hourly.used
+        hourlyLimit = limits.hourly.limit
+        circuitOpen = limits.circuit.open
+    }
+
     /// 取一批待执行动作并处理。测试直接调它。
     public func tick() async {
         guard isEnabled, let client else { return }
+        tickCount += 1
+        // 配额与熔断每 5 个 tick（约 10 秒）刷一次，避免每 2 秒打一次接口
+        if tickCount % 5 == 1 {
+            await refreshLimits(using: client)
+        }
         do {
             let query = [URLQueryItem(name: "status", value: "pending"),
                          URLQueryItem(name: "limit", value: String(batchLimit))]

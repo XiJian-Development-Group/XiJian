@@ -119,6 +119,17 @@ struct DesktopView: View {
                 Text(loc("已执行 %d 次", executor.executedCount))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                if executor.hourlyLimit > 0 {
+                    Text(loc("本小时 %d/%d", executor.hourlyUsed, executor.hourlyLimit))
+                        .font(.caption)
+                        .foregroundStyle(executor.hourlyUsed >= executor.hourlyLimit ? Color.orange : Color.secondary)
+                }
+                if executor.circuitOpen {
+                    Text(loc("已熔断，等冷却结束"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
 
             if !center.hasAccessibilityPermission {

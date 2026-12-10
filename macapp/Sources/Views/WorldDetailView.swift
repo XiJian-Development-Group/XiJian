@@ -21,7 +21,8 @@ struct WorldDetailView: View {
                     Text(loc("状态与环境")).tag(0)
                     Text(loc("地点转换")).tag(1)
                     Text(loc("事件注入")).tag(2)
-                    Text(loc("状态编辑")).tag(3)
+                    Text(loc("世界导演")).tag(3)
+                    Text(loc("状态编辑")).tag(4)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -35,11 +36,13 @@ struct WorldDetailView: View {
                         case 0: stateOverview(state)
                         case 1: transitionSection
                         case 2: eventSection
+                        case 3: directorSection
                         default: stateEditSection
                         }
                     }
                     .padding(XJSpacing.md)
                 }
+                .task { await viewModel.loadDirector(worldID) }
             } else {
                 ProgressView(loc("加载世界状态中..."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -186,6 +189,95 @@ struct WorldDetailView: View {
             }
             .xjCard(padding: XJSpacing.md)
         }
+    }
+
+    // MARK: 世界导演（A4）
+
+    private var directorSection: some View {
+        VStack(alignment: .leading, spacing: XJSpacing.md) {
+            VStack(alignment: .leading, spacing: XJSpacing.sm) {
+                Label(loc("世界导演"), systemImage: "theatermasks")
+                    .font(.headline)
+                Text(loc("导演按固定间隔检查世界是否自洽，只调整天气与时段，不推进剧情。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let director = viewModel.director {
+                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                        GridRow {
+                            Text(loc("调度器")).font(.caption).foregroundStyle(.secondary)
+                            Text(director.scheduler.running ? loc("运行中") : loc("已停止"))
+                        }
+                        GridRow {
+                            Text(loc("间隔")).font(.caption).foregroundStyle(.secondary)
+                            Text(intervalText(director.intervalHintS))
+                        }
+                    }
+
+                    HStack(spacing: XJSpacing.sm) {
+                        Button {
+                            Task { await viewModel.runDirector(worldID) }
+                        } label: {
+                            if viewModel.isDirectorRunning {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Label(loc("跑一轮"), systemImage: "play.fill")
+                            }
+                        }
+                        .disabled(viewModel.isDirectorRunning)
+
+                        if !director.scheduler.running {
+                            Text(loc("调度器由环境变量控制，关闭时只能手动跑。"))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .xjCard(padding: XJSpacing.md)
+
+            if let director = viewModel.director, !director.history.isEmpty {
+                VStack(alignment: .leading, spacing: XJSpacing.sm) {
+                    Label(loc("最近决策"), systemImage: "clock.arrow.circlepath")
+                        .font(.headline)
+                    ForEach(Array(director.history.prefix(8).enumerated()), id: \.offset) { _, decision in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(decisionSummary(decision))
+                                .font(.callout)
+                            if let note = decision.note, !note.isEmpty {
+                                Text(note)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .xjCard(padding: XJSpacing.md)
+            }
+        }
+    }
+
+    private func intervalText(_ seconds: Double?) -> String {
+        guard let seconds, seconds > 0 else { return loc("未知") }
+        if seconds >= 60 {
+            return loc("%d 分钟", Int(seconds / 60))
+        }
+        return loc("%d 秒", Int(seconds))
+    }
+
+    private func decisionSummary(_ decision: WorldDirectorStatus.Decision) -> String {
+        if let error = decision.error, !error.isEmpty {
+            return loc("失败：%@", error)
+        }
+        guard let applied = decision.applied, !applied.isEmpty else {
+            return loc("没有改动")
+        }
+        return applied
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value.displayText)" }
+            .joined(separator: " · ")
     }
 
     // MARK: 地点转换
