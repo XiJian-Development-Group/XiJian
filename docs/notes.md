@@ -1676,6 +1676,9 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 ### 没动的与原因
 - 没有启动 GUI 实测：开窗口会盖住用户正在用的窗口。签名版 app 的启动、
   首启迁移、权限继承要用户自己点一次确认。
+- 1.2.0 以 Pre-release 发布（`macapp@v1.2.0`，资产 `XiJian-v1.2.0.zip`，26M），
+  包里 app 实测 `valid on disk` + `satisfies its Designated Requirement`，
+  `Authority=Skyc8266 → ServBay User CA`，版本 1.2.0。用户实测确认后才转正式版。
 - CI 不加签名：runner 上没有这张证书，签名只在本地 `build-macapp.sh` 里做。
 - 提供商列表里的 baseURL 是各家公开文档的 OpenAI 兼容端点，个别聚合站可能改域名；
   端点字段可编辑，选错直接改。
