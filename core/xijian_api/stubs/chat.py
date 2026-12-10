@@ -554,7 +554,7 @@ def _build_character_context(character_id: str) -> str | None:
     else:
         world_context = "（未绑定世界）"
 
-    return _CHARACTER_CONTEXT_TEMPLATE.format(
+    context = _CHARACTER_CONTEXT_TEMPLATE.format(
         display_name=display_name,
         description=description,
         language_style=language_style or "默认",
@@ -562,6 +562,14 @@ def _build_character_context(character_id: str) -> str | None:
         state_summary=state_summary,
         world_context=world_context,
     )
+    # 语感层：把「别先夸人、别用首先其次」这类要求挂在角色自己身上，
+    # 允许角色通过 speech_style 覆盖（有些角色本来就是先客气一句）。
+    from xijian_api.stubs import speech_style
+
+    style_block = speech_style.build_style_block(char)
+    if style_block:
+        context = context + "\n\n" + style_block
+    return context
 
 
 def _inject_character_context(

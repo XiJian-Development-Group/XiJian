@@ -37,6 +37,27 @@ _TOP_P_MIN, _TOP_P_MAX = 0.0, 1.0
 _MAX_TOKENS_MIN, _MAX_TOKENS_MAX = 1, 32768
 
 
+def _apply_speech_style(response: dict, xijian: dict | None) -> None:
+    """按角色语感规则处理回复文本（压掉场面话开头与结尾客套）。
+
+    角色缺失时不动：没有角色就没有可依据的说话方式，套默认规则等于替
+    用户改模型的口吻。
+    """
+    if not isinstance(response, dict):
+        return
+    character_id = (xijian or {}).get("character_id")
+    if not character_id:
+        return
+    from xijian_api.stubs import characters as characters_stub
+    from xijian_api.stubs import speech_style
+
+    character = characters_stub.get(character_id)
+    if character is None:
+        return
+    speech_style.finalize_response(response, character)
+
+
+
 def _clamp(value: float, lo: float, hi: float) -> float:
     """Clamp ``value`` into ``[lo, hi]``.  将 ``value`` 钳位到 ``[lo, hi]``。"""
     if value < lo:
@@ -184,6 +205,7 @@ def chat_completions():
             resp = jsonify(response[0])
             resp.status_code = response[1]
         else:
+            _apply_speech_style(response, xijian_ext)
             resp = jsonify(response)
         resp.headers["X-XiJian-Model-Id"] = safe_header_value(model)
         resp.headers["X-XiJian-Backend"] = safe_header_value(

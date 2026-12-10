@@ -15,6 +15,8 @@ via ``POST /v1/xijian/characters``; the demo record is intentionally
 
 from __future__ import annotations
 
+from typing import Any
+
 from xijian_api.stubs import state
 from xijian_api.utils.ids import gen_character_id
 from xijian_api.utils.time import now_ts
@@ -56,6 +58,28 @@ def seed_default() -> None:
     state.characters[DEFAULT_CHARACTER_ID] = record
 
 
+def _normalise_speech_style(raw: Any) -> dict:
+    """把 ``speech_style`` 归一成已知字段的 dict。
+
+    只收认识的键，避免模型或前端塞进任意结构后被原样回显。
+    非 dict 一律当成「没配置」。
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    if "enabled" in raw:
+        out["enabled"] = bool(raw["enabled"])
+    if "allow_praise_opener" in raw:
+        out["allow_praise_opener"] = bool(raw["allow_praise_opener"])
+    if isinstance(raw.get("banned_phrases"), list):
+        out["banned_phrases"] = [str(p) for p in raw["banned_phrases"] if str(p).strip()]
+    if isinstance(raw.get("quirks"), list):
+        out["quirks"] = [str(q) for q in raw["quirks"] if str(q).strip()]
+    if raw.get("sentence_style") in ("short", "long", "mixed"):
+        out["sentence_style"] = raw["sentence_style"]
+    return out
+
+
 def create(payload: dict) -> dict:
     """Create a new character record. 创建新的人物记录。"""
     character_id = gen_character_id()
@@ -66,6 +90,8 @@ def create(payload: dict) -> dict:
         "display_name": payload.get("display_name", payload.get("name", "Unnamed")),
         "persona_doc": payload.get("persona_doc", ""),
         "voice_profile": payload.get("voice_profile"),
+        # 语感层（A2）：角色自己的说话方式约束，见 stubs/speech_style.py
+        "speech_style": _normalise_speech_style(payload.get("speech_style")),
         "default_emotion": payload.get("default_emotion", "neutral"),
         "tags": list(payload.get("tags", [])),
         "loaded": False,
@@ -95,6 +121,8 @@ def update(character_id: str, patch: dict) -> dict | None:
                 "default_emotion", "tags"):
         if key in patch:
             record[key] = patch[key]
+    if "speech_style" in patch:
+        record["speech_style"] = _normalise_speech_style(patch["speech_style"])
     record["updated_at"] = now_ts()
     return record
 
