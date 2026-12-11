@@ -1705,6 +1705,9 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 - 没有改动 Core 的鉴权逻辑：本地 token 校验本身没问题，问题在客户端发错了目标。
 - 远程模型不会自动变成聊天默认模型：仍由用户在模型选择器里挑，避免改了他的选择。
 - 引导页的「导入资源包」需要 Core 已运行；首启时 Core 通常已经起来，没起来会明确提示。
+- 1.3.0 已以 Pre-release 发布（`macapp@v1.3.0`，资产 `XiJian-v1.3.0.zip`，26M）。解包复核：
+  `CFBundleShortVersionString=1.3.0`，`codesign --verify --deep --strict` 通过，
+  `Authority=Skyc8266 → ServBay User CA`。
 
 ---
 
