@@ -25,15 +25,16 @@ struct WorldListView: View {
                 } else {
                     List {
                         ForEach(viewModel.worlds) { world in
-                            Button {
+                            // 行点击手势打开详情；删除按钮独立，之前嵌在整行 Button
+                            // 的 label 里，点垃圾桶多半被外层吞掉。
+                            WorldRow(world: world, isSelected: selectedID == world.worldID) {
+                                pendingDelete = world
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
                                 selectedID = world.worldID
                                 showDetail = true
-                            } label: {
-                                WorldRow(world: world) {
-                                    pendingDelete = world
-                                }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -167,6 +168,7 @@ struct WorldListView: View {
 /// 世界行
 struct WorldRow: View {
     let world: WorldInfo
+    var isSelected: Bool = false
     var onDelete: () -> Void
 
     @Environment(ThemeSettings.self) private var theme
@@ -222,6 +224,11 @@ struct WorldRow: View {
         .background(
             RoundedRectangle(cornerRadius: XJRadius.small, style: .continuous)
                 .fill(isHovering ? Color.primary.opacity(0.05) : Color.clear)
+        )
+        .background(
+            RoundedRectangle(cornerRadius: XJRadius.small, style: .continuous)
+                .fill(isSelected ? theme.accentColor.opacity(0.12)
+                      : (isHovering ? Color.primary.opacity(0.05) : Color.clear))
         )
         .onHover { hovering in
             withAnimation(.spring(response: 0.4, dampingFraction: 1.0)) {

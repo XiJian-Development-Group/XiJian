@@ -12268,6 +12268,1430 @@
           }
         }
       }
+    },
+    "AI 后端与模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI backends and models"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI バックエンドとモデル"
+          }
+        }
+      }
+    },
+    "Core 配置编辑器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core config editor"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core 設定エディタ"
+          }
+        }
+      }
+    },
+    "MacBook Air 推荐 strict；Mac mini/Pro 推荐 medium": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "strict is recommended on MacBook Air; medium on Mac mini / Pro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacBook Air は strict、Mac mini / Pro は medium を推奨"
+          }
+        }
+      }
+    },
+    "WSGI 驱动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WSGI driver"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WSGI ドライバー"
+          }
+        }
+      }
+    },
+    "[XiJian] 同步远程 AI 配置失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] Failed to sync remote AI config: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] リモート AI 設定の同期に失敗：%@"
+          }
+        }
+      }
+    },
+    "[XiJian] 已迁移旧版 token 文件到固定位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] Migrated the legacy token file"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] 旧トークンファイルを移行しました"
+          }
+        }
+      }
+    },
+    "[XiJian] 迁移 token 文件失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] Failed to migrate the token file: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] トークンファイルの移行に失敗：%@"
+          }
+        }
+      }
+    },
+    "[XiJian] 远程 AI 已接入 Core：%@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] Remote AI connected to Core: %@ · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[XiJian] リモート AI を Core に接続：%@ · %@"
+          }
+        }
+      }
+    },
+    "[聊天] 未识别的 SSE 行: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[chat] Unrecognised SSE line: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[チャット] 不明な SSE 行：%@"
+          }
+        }
+      }
+    },
+    "[聊天] 流式响应空闲超过 %lld 秒，已中止（共 %lld 行 / %lld 字节）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[chat] Stream idle for %lld s, aborted (%lld lines / %lld bytes)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[チャット] %lld 秒間応答がなく中断（%lld 行 / %lld バイト）"
+          }
+        }
+      }
+    },
+    "[聊天] 流结束：%lld 行 / %lld 字节": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[chat] Stream finished: %lld lines / %lld bytes"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[チャット] ストリーム終了：%lld 行 / %lld バイト"
+          }
+        }
+      }
+    },
+    "[聊天] 流被取消且未收到任何内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[chat] Stream cancelled before any content arrived"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[チャット] 内容を受信する前にキャンセルされました"
+          }
+        }
+      }
+    },
+    "waitress 不支持 WebSocket": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "waitress does not support WebSocket"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "waitress は WebSocket に対応していません"
+          }
+        }
+      }
+    },
+    "zh-Hans": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zh-Hans"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zh-Hans"
+          }
+        }
+      }
+    },
+    "「%@」会被删除，角色相关的对话记录不会跟着删。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ will be deleted. Chat history tied to it stays."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を削除します。関連する会話ログは残ります。"
+          }
+        }
+      }
+    },
+    "上一条消息仍在生成中，请稍候或点击停止。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous reply is still generating. Wait or press stop."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前の返信を生成中です。待つか停止してください。"
+          }
+        }
+      }
+    },
+    "不衰减": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No decay"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "減衰しない"
+          }
+        }
+      }
+    },
+    "世界状态没有加载出来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load the world state"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワールド状態を読み込めませんでした"
+          }
+        }
+      }
+    },
+    "严格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strict"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "厳格"
+          }
+        }
+      }
+    },
+    "严格度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strictness"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "厳格度"
+          }
+        }
+      }
+    },
+    "仍在运行，已结束它": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "still running, terminated it"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中だったため終了しました"
+          }
+        }
+      }
+    },
+    "传送": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teleport"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送"
+          }
+        }
+      }
+    },
+    "保存到 config.toml": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to config.toml"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.toml に保存"
+          }
+        }
+      }
+    },
+    "保存失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save failed"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存に失敗"
+          }
+        }
+      }
+    },
+    "保存成功": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存しました"
+          }
+        }
+      }
+    },
+    "保护模块": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected modules"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保護モジュール"
+          }
+        }
+      }
+    },
+    "保留 token 文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the token file"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トークンファイルを保持"
+          }
+        }
+      }
+    },
+    "公交": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bus"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バス"
+          }
+        }
+      }
+    },
+    "关闭时退出后删除 token": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the token when quitting"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了時にトークンを削除"
+          }
+        }
+      }
+    },
+    "删除角色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete character"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターを削除"
+          }
+        }
+      }
+    },
+    "删除角色？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this character?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このキャラクターを削除しますか？"
+          }
+        }
+      }
+    },
+    "删除这个剧情运行时？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this plot runtime?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このプロット実行を削除しますか？"
+          }
+        }
+      }
+    },
+    "删除这个声音样本？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this voice sample?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この音声サンプルを削除しますか？"
+          }
+        }
+      }
+    },
+    "删除这个模型？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this model?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモデルを削除しますか？"
+          }
+        }
+      }
+    },
+    "功能开关": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feature switches"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "機能スイッチ"
+          }
+        }
+      }
+    },
+    "可能是 Core 没在运行，或者这个世界已经被删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core may not be running, or this world was deleted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core が起動していないか、このワールドは削除されています。"
+          }
+        }
+      }
+    },
+    "可能是 Core 没在运行，或者这个角色已经被删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core may not be running, or this character was deleted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core が起動していないか、このキャラクターは削除されています。"
+          }
+        }
+      }
+    },
+    "后台 1Hz 采样 CPU/内存/磁盘，超阈值自动限流/终止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samples CPU/memory/disk at 1 Hz and throttles or stops above thresholds"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU・メモリ・ディスクを 1Hz で監視し、しきい値超過で制限・停止します"
+          }
+        }
+      }
+    },
+    "启动时创建 Yuki、Modern Tokyo 等演示记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creates demo records such as Yuki and Modern Tokyo on startup"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動時に Yuki や Modern Tokyo などのデモを作成します"
+          }
+        }
+      }
+    },
+    "启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効化"
+          }
+        }
+      }
+    },
+    "启用 API 请求限流（生产环境建议开启）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable API rate limiting (recommended in production)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API レート制限を有効化（本番では推奨）"
+          }
+        }
+      }
+    },
+    "启用 OOC 检测、提示词注入防护、数据回滚": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable OOC detection, prompt-injection defence and data rollback"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OOC 検出・プロンプトインジェクション対策・データロールバックを有効化"
+          }
+        }
+      }
+    },
+    "启用测试路由、自动生成 token、详细错误": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable test routes, automatic token generation and verbose errors"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト用ルート・トークン自動生成・詳細エラーを有効化"
+          }
+        }
+      }
+    },
+    "基础目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base directory"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ベースディレクトリ"
+          }
+        }
+      }
+    },
+    "如 2048、128k、1m": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. 2048, 128k, 1m"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例：2048、128k、1m"
+          }
+        }
+      }
+    },
+    "存储": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ストレージ"
+          }
+        }
+      }
+    },
+    "安宁": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calm"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "穏やか"
+          }
+        }
+      }
+    },
+    "已删除 Core 数据：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core data deleted: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core データを削除しました：%@"
+          }
+        }
+      }
+    },
+    "已退出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "already exited"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了済み"
+          }
+        }
+      }
+    },
+    "平静": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neutral"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平静"
+          }
+        }
+      }
+    },
+    "开发模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Development mode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開発モード"
+          }
+        }
+      }
+    },
+    "开心": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Happy"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "嬉しい"
+          }
+        }
+      }
+    },
+    "快": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "速い"
+          }
+        }
+      }
+    },
+    "惊讶": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Surprised"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "驚き"
+          }
+        }
+      }
+    },
+    "慢": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slow"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遅い"
+          }
+        }
+      }
+    },
+    "打车": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "タクシー"
+          }
+        }
+      }
+    },
+    "找不到 Core 数据目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core data directory not found"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core データディレクトリが見つかりません"
+          }
+        }
+      }
+    },
+    "无法抓取屏幕，请检查「屏幕录制」权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen capture failed. Check the Screen Recording permission."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面を取得できません。「画面収録」権限を確認してください。"
+          }
+        }
+      }
+    },
+    "日志已导出到：\\n%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log exported to:\n%@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログの書き出し先：\n%@"
+          }
+        }
+      }
+    },
+    "普通": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "普通"
+          }
+        }
+      }
+    },
+    "服务器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバー"
+          }
+        }
+      }
+    },
+    "服务器返回了空回复。请检查模型配置或稍后重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server returned an empty reply. Check the model configuration or retry later."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーが空の応答を返しました。モデル設定を確認するか、後で再試行してください。"
+          }
+        }
+      }
+    },
+    "未找到 Core 日志文件：\\n%@\\n启动 Core 后日志会自动生成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core log file not found:\n%@\nIt is created once Core starts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core ログファイルが見つかりません：\n%@\nCore を起動すると自動で作成されます。"
+          }
+        }
+      }
+    },
+    "格式无效：请输入正整数或带 K/M 后缀（如 128k、1.5m）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid format: enter a positive integer or a K/M suffix (e.g. 128k, 1.5m)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "形式が正しくありません。正の整数か K/M 付き（例：128k、1.5m）で入力してください"
+          }
+        }
+      }
+    },
+    "模型子目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model subdirectory"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルのサブディレクトリ"
+          }
+        }
+      }
+    },
+    "模型权重、上传、快照根目录；可用 XIJIAN_DATA_DIR 覆盖": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Root for model weights, uploads and snapshots; XIJIAN_DATA_DIR overrides it"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル重み・アップロード・スナップショットのルート。XIJIAN_DATA_DIR で上書き可"
+          }
+        }
+      }
+    },
+    "步行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walk"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "徒歩"
+          }
+        }
+      }
+    },
+    "火车": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Train"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電車"
+          }
+        }
+      }
+    },
+    "生成中断：服务器未正常完成回复。请重试或查看 Core 日志。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation interrupted: the server did not finish the reply. Retry or check the Core log."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成が中断されました。再試行するか Core ログを確認してください。"
+          }
+        }
+      }
+    },
+    "生成超时：%lld 秒内服务器未返回任何内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation timed out: nothing returned within %lld s"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成タイムアウト：%lld 秒以内に応答がありませんでした"
+          }
+        }
+      }
+    },
+    "生气": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angry"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "怒り"
+          }
+        }
+      }
+    },
+    "监听地址": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listen address"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待ち受けアドレス"
+          }
+        }
+      }
+    },
+    "监控开启": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring on"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "監視オン"
+          }
+        }
+      }
+    },
+    "相对基础目录，默认 models": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relative to the base directory; defaults to models"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ベースディレクトリからの相対パス。既定は models"
+          }
+        }
+      }
+    },
+    "等待 Core 端口文件超时（%lld 秒内未生成 tmp/xijian-%lld.port，进程%@）。最近日志：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out waiting for the Core port file (no tmp/xijian-%lld.port within %lld s; process %@). Recent log: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core のポートファイル待ちがタイムアウト（%lld 秒以内に tmp/xijian-%lld.port が生成されず、プロセス %@）。直近のログ：%@"
+          }
+        }
+      }
+    },
+    "自动 (werkzeug)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto (werkzeug)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動（werkzeug）"
+          }
+        }
+      }
+    },
+    "角色详情没有加载出来": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load the character"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクターを読み込めませんでした"
+          }
+        }
+      }
+    },
+    "请输入一个数值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a number"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数値を入力してください"
+          }
+        }
+      }
+    },
+    "过大：上限 1M（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large: limit is 1M (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大きすぎます。上限は 1M（%lld）"
+          }
+        }
+      }
+    },
+    "过载保护": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overload protection"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過負荷保護"
+          }
+        }
+      }
+    },
+    "运行中的进度会一并删除，不能恢复。世界：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress will be deleted and cannot be recovered. World: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行状況も削除され、復元できません。ワールド：%@"
+          }
+        }
+      }
+    },
+    "适中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中程度"
+          }
+        }
+      }
+    },
+    "配置已写入 config.toml，重启 Core 后生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Written to config.toml; restart Core to apply."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.toml に書き込みました。Core を再起動すると反映されます。"
+          }
+        }
+      }
+    },
+    "限流": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate limit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "レート制限"
+          }
+        }
+      }
+    },
+    "难过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sad"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "悲しい"
+          }
+        }
+      }
+    },
+    "预填充演示数据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prefill demo data"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デモデータを投入"
+          }
+        }
+      }
+    },
+    "骑车": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cycle"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自転車"
+          }
+        }
+      }
+    },
+    "默认 127.0.0.1，仅本地回环": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defaults to 127.0.0.1, loopback only"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定は 127.0.0.1、ループバックのみ"
+          }
+        }
+      }
+    },
+    "默认 18500，1-65535": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defaults to 18500, 1-65535"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定は 18500、1〜65535"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

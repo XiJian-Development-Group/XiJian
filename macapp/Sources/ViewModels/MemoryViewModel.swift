@@ -36,7 +36,7 @@ final class MemoryViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            entries = try await client.listMemoryEntries(characterID: characterID, limit: 200)
+            entries = try await client.listMemoryEntries(characterID: characterID, limit: 100)
         } catch {
             presentError(error)
         }
@@ -44,10 +44,11 @@ final class MemoryViewModel {
 
     // MARK: CRUD
 
-    func create(characterID: String?, content: String, importance: Double?, decay: String?, category: String?, tags: [String]) async {
+    @discardableResult
+    func create(characterID: String?, content: String, importance: Double?, decay: String?, category: String?, tags: [String]) async -> Bool {
         guard let client = core.makeClient() else {
             presentError(loc("Core 未运行，无法创建记忆。"))
-            return
+            return false
         }
         do {
             let entry = try await client.createMemoryEntry(
@@ -55,13 +56,16 @@ final class MemoryViewModel {
                 importance: importance, decay: decay, category: category, tags: tags
             )
             entries.insert(entry, at: 0)
+            return true
         } catch {
             presentError(error)
+            return false
         }
     }
 
-    func update(_ id: String, patch: [String: JSONValue]) async {
-        guard let client = core.makeClient() else { return }
+    @discardableResult
+    func update(_ id: String, patch: [String: JSONValue]) async -> Bool {
+        guard let client = core.makeClient() else { return false }
         do {
             let updated = try await client.updateMemoryEntry(id, patchBody: patch)
             if let idx = entries.firstIndex(where: { $0.id == id }) {
@@ -70,8 +74,10 @@ final class MemoryViewModel {
             if let idx = searchResults?.firstIndex(where: { $0.id == id }) {
                 searchResults?[idx] = updated
             }
+            return true
         } catch {
             presentError(error)
+            return false
         }
     }
 

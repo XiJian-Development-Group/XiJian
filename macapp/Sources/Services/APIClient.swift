@@ -485,8 +485,9 @@ struct APIClient {
 
     // MARK: - 角色
 
-    func listCharacters() async throws -> [CharacterInfo] {
-        let envelope: ListEnvelope<CharacterInfo> = try await get("/v1/xijian/characters")
+    func listCharacters(limit: Int? = nil) async throws -> [CharacterInfo] {
+        let path = limit.map { "/v1/xijian/characters?limit=\($0)" } ?? "/v1/xijian/characters"
+        let envelope: ListEnvelope<CharacterInfo> = try await get(path)
         return envelope.data
     }
 
@@ -617,12 +618,25 @@ struct APIClient {
         try await get("/v1/xijian/memory/entries/\(id)")
     }
 
+    /// 把界面上的衰减选项换算成 Core 认的 `decay_score`（0…1，越大越不容易淡）。
+    /// 之前直接发 `decay: "slow"`，Core 只认 `decay_score` 或旧版 attributes.decay，
+    /// 顶层字符串被忽略，用户改的衰减策略等于没提交。
+    static func decayScore(for level: String) -> Double {
+        switch level.lowercased() {
+        case "never": return 1.0
+        case "slow": return 0.95
+        case "fast": return 0.3
+        default: return 0.7
+        }
+    }
+
     func createMemoryEntry(characterID: String?, content: String, importance: Double?, decay: String?, category: String?, tags: [String]) async throws -> MemoryEntry {
         var body: [String: JSONValue] = ["content": .string(content), "tags": .array(tags.map { .string($0) })]
         if let characterID { body["character_id"] = .string(characterID) }
         if let importance { body["importance"] = .number(importance) }
-        if let decay { body["decay"] = .string(decay) }
-        if let category { body["category"] = .string(category) }
+        if let decay { body["decay_score"] = .number(Self.decayScore(for: decay)) }
+        // Core 读的是 source（或旧版 attributes.category），顶层 category 会被丢掉
+        if let category { body["source"] = .string(category) }
         return try await post("/v1/xijian/memory/entries", body: body)
     }
 

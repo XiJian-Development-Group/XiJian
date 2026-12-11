@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State private var showError = false
     @State private var errorMessage = ""
     @State private var showLogViewer = false
+    @State private var showResetResult = false
+    @State private var resetCoreResult = ""
 
     var body: some View {
         NavigationStack {
@@ -111,7 +113,7 @@ Section(loc("数据管理")) {
 
                 Section(loc("关于")) {
                     LabeledContent(loc("版本"), value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
-                    LabeledContent(loc("连接密钥"), value: loc("本地 API · 连接密钥"))
+                    LabeledContent(loc("连接密钥"), value: core.token.map { String($0.prefix(6)) + "…" } ?? loc("Core 未运行"))
                     Text(loc("连接密钥是访问本机 Core API 的凭据，可在“服务器与进程”中查看或复制。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -125,9 +127,22 @@ Section(loc("数据管理")) {
             }
             .navigationTitle(loc("设置"))
         }
+        .alert(loc("重置 Core 数据"), isPresented: $showResetResult) {
+            Button(loc("好"), role: .cancel) {}
+        } message: {
+            Text(resetCoreResult)
+        }
         .confirmationDialog(loc("重置 Core 数据"), isPresented: $showResetConfirm, titleVisibility: .visible) {
             Button(loc("删除 Core 数据"), role: .destructive) {
-                Task { await core.resetCoreData() }
+                Task {
+                    do {
+                        try await core.resetCoreData()
+                        resetCoreResult = loc("已删除 Core 数据：%@", core.coreDirectory?.path ?? "—")
+                    } catch {
+                        resetCoreResult = loc("删除失败：%@", error.localizedDescription)
+                    }
+                    showResetResult = true
+                }
             }
             Button(loc("取消"), role: .cancel) {}
         } message: {
@@ -953,6 +968,9 @@ struct CoreConfigEditorView: View {
                 )
                 await MainActor.run {
                     isSaving = false
+                    // 端口只有一个真相：Core 实际用的那个。"连接设置"里改的是它，
+                    // 这里保存时一起同步，避免两处显示不同数字。
+                    if (1...65535).contains(port) { core.port = port }
                     alertTitle = loc("保存成功")
                     alertMessage = loc("配置已写入 config.toml，重启 Core 后生效。")
                     showAlert = true

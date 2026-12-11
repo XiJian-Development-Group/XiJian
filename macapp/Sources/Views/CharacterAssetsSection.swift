@@ -15,6 +15,8 @@ struct CharacterAssetsSection: View {
     @State private var importingModel = false
     @State private var importingVoice = false
     @State private var previewModel: CharacterModelInfo?
+    @State private var pendingDeleteModel: CharacterModelInfo?
+    @State private var pendingDeleteVoice: CharacterVoiceInfo?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -57,6 +59,30 @@ struct CharacterAssetsSection: View {
         }
         .sheet(item: $previewModel) { model in
             ModelPreviewSheet(model: model)
+        }
+        .alert(loc("删除这个模型？"), isPresented: Binding(
+            get: { pendingDeleteModel != nil },
+            set: { if !$0 { pendingDeleteModel = nil } }
+        ), presenting: pendingDeleteModel) { model in
+            Button(loc("删除"), role: .destructive) {
+                Task { await remove(model) }
+                pendingDeleteModel = nil
+            }
+            Button(loc("取消"), role: .cancel) { pendingDeleteModel = nil }
+        } message: { model in
+            Text(model.displayName)
+        }
+        .alert(loc("删除这个声音样本？"), isPresented: Binding(
+            get: { pendingDeleteVoice != nil },
+            set: { if !$0 { pendingDeleteVoice = nil } }
+        ), presenting: pendingDeleteVoice) { voice in
+            Button(loc("删除"), role: .destructive) {
+                Task { await remove(voice) }
+                pendingDeleteVoice = nil
+            }
+            Button(loc("取消"), role: .cancel) { pendingDeleteVoice = nil }
+        } message: { voice in
+            Text(voice.displayName)
         }
         .task { await load() }
     }
@@ -108,7 +134,7 @@ struct CharacterAssetsSection: View {
                             .controlSize(.small)
                         }
                         Button(role: .destructive) {
-                            Task { await remove(model) }
+                            pendingDeleteModel = model
                         } label: {
                             Image(systemName: "trash")
                         }
@@ -148,7 +174,7 @@ struct CharacterAssetsSection: View {
                                 .foregroundStyle(.green)
                         }
                         Button(role: .destructive) {
-                            Task { await remove(voice) }
+                            pendingDeleteVoice = voice
                         } label: {
                             Image(systemName: "trash")
                         }

@@ -36,6 +36,19 @@ struct CharacterDetailView: View {
                     }
                     .padding(XJSpacing.md)
                 }
+            } else if viewModel.detailLoadFailed {
+                VStack(spacing: 10) {
+                    Text(loc("角色详情没有加载出来"))
+                        .font(.headline)
+                    Text(loc("可能是 Core 没在运行，或者这个角色已经被删除。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button(loc("重试")) {
+                        Task { await viewModel.loadDetail(characterID) }
+                    }
+                    .xjPrimaryButton()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView(loc("加载中..."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

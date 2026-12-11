@@ -15,6 +15,8 @@ final class WorldViewModel {
 
     /// 世界状态详情
     private(set) var state: WorldStateInfo?
+    /// 状态加载失败（视图据此显示重试）
+    private(set) var stateLoadFailed = false
 
     /// A4 世界导演状态（选中世界的导演面板用）
     private(set) var director: WorldDirectorStatus?
@@ -70,6 +72,8 @@ final class WorldViewModel {
             if let idx = worlds.firstIndex(where: { $0.id == id }) {
                 worlds[idx] = updated
             }
+            // 详情页用 state.is_active 决定是否显示「设为当前」，重新拉一次才同步
+            await loadState(id)
         } catch {
             presentError(error)
         }
@@ -81,7 +85,9 @@ final class WorldViewModel {
         guard let client = core.makeClient() else { return }
         do {
             state = try await client.getWorldState(id)
+            stateLoadFailed = false
         } catch {
+            stateLoadFailed = true
             presentError(error)
         }
     }
@@ -123,21 +129,27 @@ final class WorldViewModel {
 
     // MARK: 转换 / 事件
 
-    func transition(_ id: String, fromLocation: String?, toLocation: String?, transport: String?, etaSeconds: Int?) async {
-        guard let client = core.makeClient() else { return }
+    @discardableResult
+    func transition(_ id: String, fromLocation: String?, toLocation: String?, transport: String?, etaSeconds: Int?) async -> Bool {
+        guard let client = core.makeClient() else { return false }
         do {
             _ = try await client.transitionWorld(id, fromLocation: fromLocation, toLocation: toLocation, transport: transport, etaSeconds: etaSeconds)
+            return true
         } catch {
             presentError(error)
+            return false
         }
     }
 
-    func injectEvent(_ id: String, name: String, description: String, sceneRefID: String?, priority: Int, isEnabled: Bool) async {
-        guard let client = core.makeClient() else { return }
+    @discardableResult
+    func injectEvent(_ id: String, name: String, description: String, sceneRefID: String?, priority: Int, isEnabled: Bool) async -> Bool {
+        guard let client = core.makeClient() else { return false }
         do {
             _ = try await client.injectWorldEvent(id, name: name, description: description, sceneRefID: sceneRefID, priority: priority, isEnabled: isEnabled)
+            return true
         } catch {
             presentError(error)
+            return false
         }
     }
 

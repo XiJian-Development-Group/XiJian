@@ -165,7 +165,7 @@ private struct ConfigPageView: View {
                 .foregroundStyle(.secondary)
 
             XJSettingRow(title: loc("AI 功能来源")) {
-                AISourceConfigSection(showsDetails: true)
+                AISourceConfigSection()
             }
             .xjCard()
 

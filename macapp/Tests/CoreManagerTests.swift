@@ -237,7 +237,7 @@ final class CoreManagerTests: XCTestCase {
         try? "precious".write(to: otherDir.appendingPathComponent("devkit_config.json"), atomically: true, encoding: .utf8)
         core.isolatedCoreDirectoryOverride = coreDir
 
-        await core.resetCoreData()
+        try? await core.resetCoreData()
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: coreDir.path),
                        "重置应删除 Core 子目录")

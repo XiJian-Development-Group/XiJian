@@ -11,6 +11,7 @@ struct MemoryView: View {
     @State private var showError = false
     @State private var errorMessage = ""
     @State private var editingEntry: MemoryEntry?
+    @State private var pendingDelete: MemoryEntry?
     @State private var showConsolidateConfirm = false
     @State private var showForgetConfirm = false
     @State private var characters: [CharacterInfo] = []
@@ -147,9 +148,11 @@ struct MemoryView: View {
     private var entriesList: some View {
         List {
             ForEach(viewModel.entries) { entry in
-                MemoryRow(entry: entry) {
-                    editingEntry = entry
-                }
+                MemoryRow(
+                    entry: entry,
+                    onEdit: { editingEntry = entry },
+                    onDelete: { pendingDelete = entry }
+                )
             }
         }
     }
@@ -158,9 +161,11 @@ struct MemoryView: View {
         List {
             Section(loc("搜索结果（%lld）", results.count)) {
                 ForEach(results) { entry in
-                    MemoryRow(entry: entry) {
-                        editingEntry = entry
-                    }
+                    MemoryRow(
+                        entry: entry,
+                        onEdit: { editingEntry = entry },
+                        onDelete: { pendingDelete = entry }
+                    )
                 }
             }
         }
@@ -195,6 +200,7 @@ struct MemoryView: View {
 struct MemoryRow: View {
     let entry: MemoryEntry
     var onEdit: () -> Void
+    var onDelete: () -> Void = {}
 
     @Environment(ThemeSettings.self) private var theme
 
@@ -323,7 +329,7 @@ struct MemoryEditSheet: View {
                 }
 
                 Picker(loc("衰减策略"), selection: $decay) {
-                    ForEach(decayOptions, id: \.self) { Text($0) }
+                    ForEach(decayOptions, id: \.self) { Text(decayLabel($0)) }
                 }
 
                 TextField(loc("来源分类"), text: $category)
@@ -362,13 +368,22 @@ struct MemoryEditSheet: View {
         return false
     }
 
+    private func decayLabel(_ value: String) -> String {
+        switch value {
+        case "never": return loc("不衰减")
+        case "slow": return loc("慢")
+        case "fast": return loc("快")
+        default: return loc("普通")
+        }
+    }
+
     private func save() async {
         isSaving = true
         defer { isSaving = false }
         let tags = tagsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         switch mode {
         case .create:
-            await viewModel.create(
+            let ok = await viewModel.create(
                 characterID: characterID,
                 content: content.trimmingCharacters(in: .whitespacesAndNewlines),
                 importance: importance,
@@ -376,16 +391,18 @@ struct MemoryEditSheet: View {
                 category: category.isEmpty ? nil : category,
                 tags: tags
             )
+            if ok { dismiss() }
         case .edit(let entry):
             var patch: [String: JSONValue] = [
                 "content": .string(content),
                 "importance": .number(importance),
-                "decay": .string(decay),
+                "decay_score": .number(APIClient.decayScore(for: decay)),
                 "tags": .array(tags.map { .string($0) }),
             ]
             if let characterID { patch["character_id"] = .string(characterID) }
-            await viewModel.update(entry.id, patch: patch)
+            if !category.isEmpty { patch["source"] = .string(category) }
+            let ok = await viewModel.update(entry.id, patch: patch)
+            if ok { dismiss() }
         }
-        dismiss()
     }
 }

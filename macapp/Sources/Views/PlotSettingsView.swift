@@ -16,6 +16,7 @@ struct PlotSettingsView: View {
 
     @State private var selectedDesignID: String?
     @State private var selectedWorldID: String?
+    @State private var pendingDeleteRuntime: PlotRuntime?
     @State private var showCreateRuntime = false
     @State private var runtimeResult: String?
     /// 结构化初始变量行（U3）
@@ -50,102 +51,9 @@ struct PlotSettingsView: View {
                 }
             }
 
-            Section(loc("创建剧情运行时")) {
-                if designs.isEmpty {
-                    Text(loc("请先准备剧情设计。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Picker(loc("剧情设计"), selection: $selectedDesignID) {
-                        ForEach(designs) { design in
-                            Text(design.title ?? design.plot_id).tag(String?.some(design.plot_id))
-                        }
-                    }
-                    .onAppear {
-                        if selectedDesignID == nil { selectedDesignID = designs.first?.plot_id }
-                    }
+            createRuntimeSection
 
-                    if worlds.isEmpty {
-                        Text(loc("无可用世界。"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Picker(loc("目标世界"), selection: $selectedWorldID) {
-                            ForEach(worlds) { world in
-                                Text(world.name ?? world.worldID).tag(String?.some(world.worldID))
-                            }
-                        }
-                        .onAppear {
-                            if selectedWorldID == nil { selectedWorldID = worlds.first?.worldID }
-                        }
-                    }
-
-                    KeyValueListEditor(rows: $initialVariablesRows)
-                        .frame(maxHeight: 160)
-
-                    Button(loc("创建并启动")) {
-                        Task { await createRuntime() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selectedDesignID == nil || selectedWorldID == nil)
-                }
-            }
-
-            Section(loc("运行时实例")) {
-                if runtimes.isEmpty {
-                    Text(loc("暂无运行时。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(runtimes) { runtime in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Image(systemName: "play.rectangle")
-                                    .foregroundStyle(statusColor(runtime.status ?? ""))
-                                Text("\(runtime.plot_id ?? "?") · \(runtime.world_id ?? "?")")
-                                    .font(.subheadline)
-                                Spacer()
-                                Text(runtime.status ?? "unknown")
-                                    .font(.caption2)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(statusColor(runtime.status ?? "").opacity(0.15)))
-                                    .foregroundStyle(statusColor(runtime.status ?? ""))
-                            }
-                            if let node = runtime.current_node_id {
-                                Text(loc("当前节点：%@", node))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            HStack(spacing: XJSpacing.sm) {
-                                Button(loc("推进剧情")) {
-                                    Task { await advance(runtime) }
-                                }
-                                .controlSize(.small)
-                                .disabled(runtime.status == "completed" || runtime.status == "failed")
-
-                                if runtime.status == "paused" {
-                                    Button(loc("恢复")) {
-                                        Task { await resume(runtime) }
-                                    }
-                                    .controlSize(.small)
-                                } else if runtime.status == "running" {
-                                    Button(loc("暂停")) {
-                                        Task { await pause(runtime) }
-                                    }
-                                    .controlSize(.small)
-                                }
-
-                                Button(loc("删除"), role: .destructive) {
-                                    Task { await delete(runtime) }
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-            }
+            runtimeListSection
 
             if let result = runtimeResult {
                 Section(loc("结果")) {
@@ -157,6 +65,18 @@ struct PlotSettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(loc("剧情系统"))
+        .alert(loc("删除这个剧情运行时？"), isPresented: Binding(
+            get: { pendingDeleteRuntime != nil },
+            set: { if !$0 { pendingDeleteRuntime = nil } }
+        ), presenting: pendingDeleteRuntime) { runtime in
+            Button(loc("删除"), role: .destructive) {
+                Task { await delete(runtime) }
+                pendingDeleteRuntime = nil
+            }
+            Button(loc("取消"), role: .cancel) { pendingDeleteRuntime = nil }
+        } message: { runtime in
+            Text(loc("运行中的进度会一并删除，不能恢复。世界：%@", runtime.world_id ?? "—"))
+        }
         .alert(loc("出错了"), isPresented: $showError) {
             Button(loc("好"), role: .cancel) {}
         } message: {
@@ -194,6 +114,111 @@ struct PlotSettingsView: View {
         } catch {
             presentError(error)
         }
+    }
+
+    @ViewBuilder
+    private var createRuntimeSection: some View {
+        Section(loc("创建剧情运行时")) {
+            if designs.isEmpty {
+                Text(loc("请先准备剧情设计。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker(loc("剧情设计"), selection: $selectedDesignID) {
+                    ForEach(designs) { design in
+                        Text(design.title ?? design.plot_id).tag(String?.some(design.plot_id))
+                    }
+                }
+                .onAppear {
+                    if selectedDesignID == nil { selectedDesignID = designs.first?.plot_id }
+                }
+
+                if worlds.isEmpty {
+                    Text(loc("无可用世界。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Picker(loc("目标世界"), selection: $selectedWorldID) {
+                        ForEach(worlds) { world in
+                            Text(world.name ?? world.worldID).tag(String?.some(world.worldID))
+                        }
+                    }
+                    .onAppear {
+                        if selectedWorldID == nil { selectedWorldID = worlds.first?.worldID }
+                    }
+                }
+
+                KeyValueListEditor(rows: $initialVariablesRows)
+                    .frame(maxHeight: 160)
+
+                Button(loc("创建并启动")) {
+                    Task { await createRuntime() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedDesignID == nil || selectedWorldID == nil)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var runtimeListSection: some View {
+        Section(loc("运行时实例")) {
+            if runtimes.isEmpty {
+                Text(loc("暂无运行时。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(runtimes) { runtime in
+                    runtimeRow(runtime)
+                }
+            }
+        }
+    }
+
+    /// 单条运行时：拆成独立视图函数，塞在内联里编译器会类型检查超时。
+    @ViewBuilder
+    private func runtimeRow(_ runtime: PlotRuntime) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "play.rectangle")
+                    .foregroundStyle(statusColor(runtime.status ?? ""))
+                Text("\(runtime.plot_id ?? "?") · \(runtime.world_id ?? "?")")
+                    .font(.subheadline)
+                Spacer()
+                Text(runtime.status ?? "unknown")
+                    .font(.caption2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(statusColor(runtime.status ?? "").opacity(0.15)))
+                    .foregroundStyle(statusColor(runtime.status ?? ""))
+            }
+            if let node = runtime.current_node_id {
+                Text(loc("当前节点：%@", node))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: XJSpacing.sm) {
+                Button(loc("推进剧情")) {
+                    Task { await advance(runtime) }
+                }
+                .controlSize(.small)
+                .disabled(runtime.status == "completed" || runtime.status == "failed")
+
+                if runtime.status == "paused" {
+                    Button(loc("恢复")) { Task { await resume(runtime) } }
+                        .controlSize(.small)
+                } else if runtime.status == "running" {
+                    Button(loc("暂停")) { Task { await pause(runtime) } }
+                        .controlSize(.small)
+                }
+
+                Button(loc("删除"), role: .destructive) {
+                    pendingDeleteRuntime = runtime
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     private func advance(_ runtime: PlotRuntime) async {

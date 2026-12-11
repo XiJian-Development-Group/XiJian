@@ -214,15 +214,6 @@ struct IdentityDescriptionSection: View {
 /// AI 功能来源：本地 Core / 远程 API（端点、Token、模型 ID、帮助文档）
 struct AISourceConfigSection: View {
     @Environment(UserProfileSettings.self) private var profile
-    /// 是否显示远程详细配置（端点/Token/模型 ID）。新人引导第二页只做二选一（U7），
-    /// 详细配置收进设置页；设置页传 true 显示完整表单。
-    var showsDetails: Bool = true
-
-    /// 从服务商拉到模型列表后就换成下拉选择，没拉到就保留手填
-    @State private var remoteModels: [String] = []
-    @State private var isFetchingModels = false
-    @State private var modelFetchError: String?
-    @State private var modelFetchHint: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -233,6 +224,10 @@ struct AISourceConfigSection: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            // 设置里切换来源必须真的通知 Core，之前只有引导页调用过 applyAISourceToCore
+            .onChange(of: profile.aiSource) { _, _ in
+                profile.applyAISourceToCore()
+            }
 
             switch profile.aiSource {
             case .local:
@@ -259,49 +254,7 @@ struct AISourceConfigSection: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-        }
-    }
-    }
-
-    /// 拉模型列表：同时充当「连接测试」，失败把服务商的原因显示出来。
-    private func fetchModels() async {
-        isFetchingModels = true
-        modelFetchError = nil
-        modelFetchHint = nil
-        defer { isFetchingModels = false }
-        let result = await CoreManager.shared.fetchRemoteModelIDs(
-            endpoint: profile.remoteEndpoint,
-            apiKey: profile.remoteToken
-        )
-        switch result {
-        case .success(let ids):
-            remoteModels = ids.sorted()
-            modelFetchHint = loc("已获取 %d 个模型", ids.count)
-            if !ids.isEmpty, !ids.contains(profile.remoteModelID) {
-                profile.remoteModelID = ids[0]
             }
-            profile.applyAISourceToCore()
-        case .failure(let error):
-            modelFetchError = error.localizedDescription
         }
-    }
-
-    /// 当前端点对应的预置；对不上就是「自定义」
-    private var currentPreset: ProviderPreset? {
-        ProviderPresets.preset(forBaseURL: profile.remoteEndpoint)
-    }
-
-    private var providerBinding: Binding<String> {
-        Binding(
-            get: { currentPreset?.id ?? ProviderPresets.customID },
-            set: { newValue in
-                guard let preset = ProviderPresets.preset(for: newValue) else { return }
-                profile.remoteEndpoint = preset.baseURL
-                // 模型 ID 只在空的时候补一个提示值，不覆盖用户已经填的
-                if profile.remoteModelID.trimmingCharacters(in: .whitespaces).isEmpty {
-                    profile.remoteModelID = preset.modelHint
-                }
-            }
-        )
     }
 }

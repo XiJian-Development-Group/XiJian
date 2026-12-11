@@ -16,6 +16,8 @@ final class CharacterViewModel {
 
     /// 选中角色详情
     var detail: CharacterInfo?
+    /// 详情是否加载失败（视图据此显示重试，而不是一直转圈）
+    private(set) var detailLoadFailed = false
     /// 角色状态
     private(set) var state: CharacterStateInfo?
     /// 最近状态变更日志（最新在前，最多 10 条）
@@ -39,7 +41,7 @@ final class CharacterViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            characters = try await client.listCharacters()
+            characters = try await client.listCharacters(limit: 100)
         } catch {
             presentError(error)
         }
@@ -53,12 +55,14 @@ final class CharacterViewModel {
         defer { isRefreshingState = false }
         do {
             detail = try await client.getCharacter(id)
+            detailLoadFailed = false
             if let detail {
                 state = try? await client.getCharacterState(detail.id)
                 stateEvents = (try? await client.getCharacterStateLog(detail.id, limit: 10)) ?? []
                 stateLoadFailed = state == nil
             }
         } catch {
+            detailLoadFailed = true
             presentError(error)
         }
     }
@@ -97,10 +101,11 @@ final class CharacterViewModel {
 
     // MARK: CRUD
 
-    func create(name: String, displayName: String?, personaDoc: String, voiceProfile: String?, defaultEmotion: String?, tags: [String]) async {
+    @discardableResult
+    func create(name: String, displayName: String?, personaDoc: String, voiceProfile: String?, defaultEmotion: String?, tags: [String]) async -> Bool {
         guard let client = core.makeClient() else {
             presentError(loc("Core 未运行，无法创建角色。"))
-            return
+            return false
         }
         isMutating = true
         defer { isMutating = false }
@@ -111,13 +116,16 @@ final class CharacterViewModel {
             )
             characters.append(record)
             detail = record
+            return true
         } catch {
             presentError(error)
+            return false
         }
     }
 
-    func update(_ id: String, patch: [String: JSONValue]) async {
-        guard let client = core.makeClient() else { return }
+    @discardableResult
+    func update(_ id: String, patch: [String: JSONValue]) async -> Bool {
+        guard let client = core.makeClient() else { return false }
         isMutating = true
         defer { isMutating = false }
         do {
@@ -126,8 +134,10 @@ final class CharacterViewModel {
                 characters[idx] = updated
             }
             detail = updated
+            return true
         } catch {
             presentError(error)
+            return false
         }
     }
 

@@ -11,6 +11,9 @@ struct CharacterListView: View {
     @State private var selectedID: String?
     @State private var showDetail = false
     @State private var showImportSheet = false
+    @State private var showCreateSheet = false
+    @State private var editingCharacter: CharacterInfo?
+    @State private var pendingDelete: CharacterInfo?
 
     var body: some View {
         NavigationStack {
@@ -22,21 +25,38 @@ struct CharacterListView: View {
                 } else {
                     List {
                         ForEach(viewModel.characters) { character in
-                            Button {
+                            // 行本身用点击手势打开详情，加载按钮放在手势外面，
+                            // 之前整行是 Button、按钮又嵌在里面，图标点不动。
+                            CharacterRow(character: character) {
+                                Task { await viewModel.toggleLoaded(character.id) }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
                                 selectedID = character.id
                                 showDetail = true
-                            } label: {
-                                CharacterRow(character: character) {
-                                    Task { await viewModel.toggleLoaded(character.id) }
+                            }
+                            .contextMenu {
+                                Button(loc("编辑")) { editingCharacter = character }
+                                Button(role: .destructive) {
+                                    pendingDelete = character
+                                } label: {
+                                    Label(loc("删除角色"), systemImage: "trash")
                                 }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
             .navigationTitle(loc("角色"))
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showCreateSheet = true
+                    } label: {
+                        Label(loc("新建角色"), systemImage: "plus")
+                    }
+                    .disabled(!coreIsRunning)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showImportSheet = true
@@ -58,6 +78,24 @@ struct CharacterListView: View {
             ImportPackSheet() {
                 await viewModel.refresh()
             }
+        }
+        .sheet(isPresented: $showCreateSheet) {
+            CharacterEditSheet(viewModel: viewModel, mode: .create)
+        }
+        .sheet(item: $editingCharacter) { character in
+            CharacterEditSheet(viewModel: viewModel, mode: .edit(character))
+        }
+        .alert(loc("删除角色？"), isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        ), presenting: pendingDelete) { character in
+            Button(loc("删除"), role: .destructive) {
+                Task { await viewModel.delete(character.id) }
+                pendingDelete = nil
+            }
+            Button(loc("取消"), role: .cancel) { pendingDelete = nil }
+        } message: { character in
+            Text(loc("「%@」会被删除，角色相关的对话记录不会跟着删。", character.displayName))
         }
         .sheet(isPresented: $showDetail) {
             if let id = selectedID {
@@ -229,7 +267,7 @@ struct CharacterEditSheet: View {
                 TextField(loc("语音档案（可选）"), text: $voiceProfile)
 
                 Picker(loc("默认情绪"), selection: $defaultEmotion) {
-                    ForEach(emotions, id: \.self) { Text($0) }
+                    ForEach(emotions, id: \.self) { Text(emotionLabel($0)) }
                 }
 
                 TextField(loc("标签（逗号分隔）"), text: $tagsText)
@@ -278,13 +316,25 @@ struct CharacterEditSheet: View {
         }
     }
 
+    private func emotionLabel(_ value: String) -> String {
+        switch value {
+        case "neutral": return loc("平静")
+        case "happy": return loc("开心")
+        case "sad": return loc("难过")
+        case "angry": return loc("生气")
+        case "surprised": return loc("惊讶")
+        case "calm": return loc("安宁")
+        default: return value
+        }
+    }
+
     private func save() async {
         isSaving = true
         defer { isSaving = false }
         let tags = tagsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         switch mode {
         case .create:
-            await viewModel.create(
+            let ok = await viewModel.create(
                 name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                 displayName: displayName.isEmpty ? nil : displayName,
                 personaDoc: personaDoc,
@@ -292,17 +342,19 @@ struct CharacterEditSheet: View {
                 defaultEmotion: defaultEmotion,
                 tags: tags
             )
+            if ok { dismiss() }
         case .edit(let character):
-            var patch: [String: JSONValue] = [
+            // 清空也要提交空串，否则用户删掉显示名/语音档案后保存无效
+            let patch: [String: JSONValue] = [
                 "name": .string(name),
+                "display_name": .string(displayName),
                 "persona_doc": .string(personaDoc),
+                "voice_profile": .string(voiceProfile),
                 "default_emotion": .string(defaultEmotion),
                 "tags": .array(tags.map { .string($0) }),
             ]
-            if !displayName.isEmpty { patch["display_name"] = .string(displayName) }
-            if !voiceProfile.isEmpty { patch["voice_profile"] = .string(voiceProfile) }
-            await viewModel.update(character.id, patch: patch)
+            let ok = await viewModel.update(character.id, patch: patch)
+            if ok { dismiss() }
         }
-        dismiss()
     }
 }

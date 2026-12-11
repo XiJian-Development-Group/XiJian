@@ -43,6 +43,19 @@ struct WorldDetailView: View {
                     .padding(XJSpacing.md)
                 }
                 .task { await viewModel.loadDirector(worldID) }
+            } else if viewModel.stateLoadFailed {
+                VStack(spacing: 10) {
+                    Text(loc("世界状态没有加载出来"))
+                        .font(.headline)
+                    Text(loc("可能是 Core 没在运行，或者这个世界已经被删除。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button(loc("重试")) {
+                        Task { await viewModel.loadState(worldID) }
+                    }
+                    .xjPrimaryButton()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView(loc("加载世界状态中..."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -301,7 +314,7 @@ struct WorldDetailView: View {
                 .textFieldStyle(.roundedBorder)
 
             Picker(loc("交通方式"), selection: $transport) {
-                ForEach(transports, id: \.self) { Text($0) }
+                ForEach(transports, id: \.self) { Text(transportLabel($0)) }
             }
             .pickerStyle(.segmented)
 
@@ -312,14 +325,15 @@ struct WorldDetailView: View {
 
             Button(loc("执行转换")) {
                 Task {
-                    await viewModel.transition(
+                    let ok = await viewModel.transition(
                         worldID,
                         fromLocation: fromLocation.isEmpty ? nil : fromLocation,
                         toLocation: toLocation.isEmpty ? nil : toLocation,
                         transport: transport,
                         etaSeconds: etaSeconds
                     )
-                    transitionMessage = loc("转换已记录。")
+                    // 只有真的成功才报成功，失败交给错误弹窗
+                    transitionMessage = ok ? loc("转换已记录。") : nil
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -335,6 +349,18 @@ struct WorldDetailView: View {
     }
 
     // MARK: 事件注入
+
+    private func transportLabel(_ value: String) -> String {
+        switch value {
+        case "walking": return loc("步行")
+        case "bicycle": return loc("骑车")
+        case "taxi": return loc("打车")
+        case "bus": return loc("公交")
+        case "train": return loc("火车")
+        case "teleport": return loc("传送")
+        default: return value
+        }
+    }
 
     @State private var eventName = ""
     @State private var eventDescription = ""
@@ -357,7 +383,7 @@ struct WorldDetailView: View {
                 let desc = eventDescription.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty || !desc.isEmpty else { return }
                 Task {
-                    await viewModel.injectEvent(
+                    let ok = await viewModel.injectEvent(
                         worldID,
                         name: name.isEmpty ? "custom_event" : name,
                         description: desc,
@@ -365,9 +391,11 @@ struct WorldDetailView: View {
                         priority: eventPriority,
                         isEnabled: true
                     )
-                    eventMessage = loc("事件已注入并触发。")
-                    eventName = ""
-                    eventDescription = ""
+                    eventMessage = ok ? loc("事件已注入并触发。") : nil
+                    if ok {
+                        eventName = ""
+                        eventDescription = ""
+                    }
                 }
             }
             .buttonStyle(.borderedProminent)

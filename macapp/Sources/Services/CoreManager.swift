@@ -457,12 +457,17 @@ public final class CoreManager {
     /// 重置 Core 数据：停止进程并删除 Core 数据目录
     /// （仅 ~/Library/Application Support/XiJian/Core，不触碰 XiJian/ 下其它子目录，
     /// 避免误删 DevKit 等旧应用数据）
-    func resetCoreData() async {
+    /// 清空 Core 数据目录。删除失败要抛出来：之前用 try? 吞掉，
+    /// 界面关了确认框就以为清空了，其实文件还在。
+    func resetCoreData() async throws {
         await stopCore()
-        guard let coreDir = coreDirectory else { return }
+        guard let coreDir = coreDirectory else {
+            throw NSError(domain: "XiJian", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: loc("找不到 Core 数据目录")])
+        }
         let fm = FileManager.default
         if fm.fileExists(atPath: coreDir.path) {
-            try? fm.removeItem(at: coreDir)
+            try fm.removeItem(at: coreDir)
         }
         recentLogs.removeAll()
         logEntries.removeAll()
