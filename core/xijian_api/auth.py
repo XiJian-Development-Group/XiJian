@@ -40,6 +40,7 @@ from typing import Callable
 from flask import g, request
 
 from xijian_api.config import Config, token_file_path
+from xijian_api import webui
 from xijian_api.errors import AuthError
 from xijian_api.utils.log import get_logger
 
@@ -243,6 +244,21 @@ def verify_bearer() -> str:
     """
     if _is_healthz() or _is_ws_endpoint():
         return _TOKEN or ""
+
+    # The WebUI shell and its static assets carry no user data; the
+    # browser needs them before any credential exists.
+    # WebUI 外壳与静态资源不含用户数据；浏览器在有凭据之前就需要它们。
+    if webui.is_public_request():
+        return _TOKEN or ""
+
+    # Browser sessions: loopback only, and cookie-authenticated writes
+    # must be same-origin.
+    # 浏览器会话：仅限回环地址；带 cookie 的写请求必须同源。
+    if webui.is_loopback(request.remote_addr) and webui.has_valid_session():
+        if request.method in {"GET", "HEAD", "OPTIONS"} or webui.is_same_origin():
+            g.web_session = True
+            return _TOKEN or ""
+        raise AuthError("cross-origin request with session cookie")
 
     if _TOKEN is None:
         # Should never happen in production; we still want a clean

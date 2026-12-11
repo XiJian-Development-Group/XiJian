@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>隙间</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-top">
+      <div class="brand">
+        <span class="brand-mark">隙</span>
+        <span class="brand-name">隙间</span>
+      </div>
+      <button class="icon-button" id="newChatButton" title="新对话" aria-label="新对话">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+      </button>
+    </div>
+
+    <nav class="nav" id="nav" aria-label="主导航">
+      <button class="nav-item" data-view="chat" aria-current="page">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5A2 2 0 0 1 5.5 3.5h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5.5a2 2 0 0 1-2-2z"/></svg>
+        <span>对话</span>
+      </button>
+      <button class="nav-item" data-view="characters">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.2"/><path d="M3.8 16.5c.9-3 3.3-4.5 6.2-4.5s5.3 1.5 6.2 4.5"/></svg>
+        <span>角色</span>
+      </button>
+      <button class="nav-item" data-view="settings">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2.1M10 15.1v2.1M2.8 10h2.1M15.1 10h2.1M4.9 4.9l1.5 1.5M13.6 13.6l1.5 1.5M15.1 4.9l-1.5 1.5M6.4 13.6l-1.5 1.5"/></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">最近对话</div>
+      <div class="recent-list" id="recentList"></div>
+    </div>
+
+    <div class="sidebar-foot" id="sidebarFoot">
+      <span class="status-dot" id="statusDot" data-state="unknown"></span>
+      <span class="status-text" id="statusText">正在连接</span>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <!-- 对话 -->
+    <section class="view" id="view-chat" hidden>
+      <header class="topbar">
+        <div class="topbar-identity">
+          <label class="visually-hidden" for="characterSelect">角色</label>
+          <select id="characterSelect" class="character-select"></select>
+          <span class="topbar-sub" id="characterSub"></span>
+        </div>
+        <div class="topbar-actions">
+          <label class="visually-hidden" for="modelSelect">模型</label>
+          <select id="modelSelect" class="model-select"></select>
+        </div>
+      </header>
+
+      <div class="thread" id="thread" role="log" aria-live="polite"></div>
+
+      <div class="empty-chat" id="emptyChat" hidden>
+        <div class="empty-illustration" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".35"/><path d="M22 34c4-8 16-8 20 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="25" cy="26" r="1.8" fill="currentColor"/><circle cx="39" cy="26" r="1.8" fill="currentColor"/></svg>
+        </div>
+        <p class="empty-title">还没有开始对话</p>
+        <p class="empty-hint" id="emptyHint">先在上方选一个角色，或者说点什么。</p>
+        <div class="starter-grid" id="starterGrid"></div>
+      </div>
+
+      <form class="composer" id="composer">
+        <div class="composer-box">
+          <textarea id="input" rows="1" placeholder="说点什么…" aria-label="消息"></textarea>
+          <div class="composer-actions">
+            <button type="button" class="icon-button" id="stopButton" title="停止生成" aria-label="停止生成" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.6"/></svg>
+            </button>
+            <button type="submit" class="send-button" id="sendButton" title="发送" aria-label="发送">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5l5 5-5 5"/></svg>
+            </button>
+          </div>
+        </div>
+        <p class="composer-hint">Enter 发送，Shift+Enter 换行</p>
+      </form>
+    </section>
+
+    <!-- 角色 -->
+    <section class="view" id="view-characters" hidden>
+      <header class="topbar">
+        <div class="topbar-identity"><h1 class="page-title">角色</h1></div>
+        <div class="topbar-actions">
+          <button class="text-button" id="refreshCharacters">刷新</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div class="card-grid" id="characterGrid"></div>
+        <p class="page-empty" id="charactersEmpty" hidden>还没有角色。可以在旧版 App 或 DevKit 里导入资源包。</p>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="view" id="view-settings" hidden>
+      <header class="topbar">
+        <div class="topbar-identity"><h1 class="page-title">设置</h1></div>
+      </header>
+      <div class="page-body">
+        <div class="group">
+          <div class="group-title">连接</div>
+          <div class="row"><span>服务地址</span><span class="row-value" id="settingsURL">—</span></div>
+          <div class="row"><span>Core 版本</span><span class="row-value" id="settingsVersion">—</span></div>
+          <div class="row"><span>当前模型</span><span class="row-value" id="settingsModel">—</span></div>
+        </div>
+        <div class="group">
+          <div class="group-title">说明</div>
+          <p class="prose">这一版是 v2 的第一阶段：Core 自己常驻，界面在浏览器里。世界、记忆、收件箱与桌面宠物在后续版本里接进来。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<template id="messageTemplate">
+  <div class="message">
+    <div class="avatar" aria-hidden="true"></div>
+    <div class="bubble"><div class="bubble-text"></div></div>
+  </div>
+</template>
+
+<script type="module" src="/assets/app.js"></script>
+</body>
+</html>

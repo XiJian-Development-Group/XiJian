@@ -1764,3 +1764,37 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 - 收件箱「接受来电」仍然只回写状态并给「去对话」入口，没有接 WebRTC 通话：通话本身依赖 A6 的语音链路，属另一块工作，这轮不塞进去。
 - 消息列表滚动到底部、长会话虚拟化没做，先保证内容正确。
 - 审计里「角色/记忆分页」两条仍按 20/100 截断显示，分页交互另开。
+
+## 2026-12-11 · v2 起步：Core 托管 WebUI
+
+架构见 `docs/architecture-v2.md`（v2 的唯一依据）。这一段只记这一轮的实现与决策。
+
+### 做了什么
+
+- Core 新增 `xijian_api/webui.py`：托管页面外壳、静态资源、manifest；会话 cookie 只在回环请求上下发，HttpOnly + SameSite=Strict；带 cookie 的写请求校验同源。
+- 鉴权扩展在 `auth.verify_bearer()`：公共路径（`/`、`/assets/*`、manifest）无凭据可读；带有效会话 cookie 的回环请求等同 Bearer。程序化客户端行为不变。
+- `GET /` 按 `Accept` 分发：显式要 `text/html` 且不要 JSON 的（浏览器）给外壳，其余继续拿原有 JSON 信封。`curl` 与 API 客户端不受影响（有测试）。
+- `xijian web`：读 `tmp/xijian_core.json` 的端口，`open http://127.0.0.1:<port>/`。找不到 discovery 时返回 1 并提示 Core 未运行。
+- WebUI 首版在仓库根 `webui/`：`index.html` + `assets/{app.css,api.js,app.js}`，无构建步骤、无外部资源。已接：对话（流式、停止、历史渲染、最近对话）、角色列表、设置里的连接信息。
+- 新增 `core/tests/test_webui.py`：外壳与 cookie、静态资源与路径穿越、无凭据 401、cookie 授权、跨源写拒绝、`_open_web` 两条。
+
+### 决策
+
+- 浏览器的凭据不落到 JS 里：页面只用 HttpOnly cookie，前端代码不接触 token。这样 XSS 拿不到长期凭据，也省掉「把 token 写进 localStorage」这种常见错误。
+- 会话只发回环地址。本机同用户进程本来就能读 0600 的 token 文件，因此不额外降低安全等级。
+- 页面入口用系统浏览器 + 一个只做 `open` 的 `xijian.app`，不做 WKWebView 壳：省掉 WebView 生命周期与签名负担，用户拿到的就是他熟悉的浏览器。
+- 前端不引入 Node 工具链。改一个文件刷新即见，不给自己加构建层。
+- 版本号这一轮不动。v2.0.0 的发布条件是「安装器 + Agent 到位」，现在只是 v2 的第一段。
+
+### 没动的与原因
+
+- 世界、记忆、收件箱、资源包、桌面宠物尚未进 WebUI：先把「一个能真实对话的壳」跑通，再逐块搬，避免一次铺开十个半成品。
+- WebSocket 事件（收件箱角标、主动来信）没接：浏览器 WS 不能带 Authorization 头，要另做一个会话换票的入口，单独一轮做。
+- DevKit 未并入（按设计延后）。
+- macapp 未归档：等 v2 能日常使用后再打 tag 收起来，现在它仍是唯一完整可用的客户端。
+
+### 验证
+
+- `core/tests/test_webui.py` 9 条通过；`test_auth.py` / `test_healthz.py` / `test_errors_dual_format.py` 回归通过。
+- 真进程探针（端口 18982，`XIJIAN_DEV=1`）：`/healthz` 200；带 `Accept: text/html` 的 `/` 返回外壳并下发 cookie；无 cookie 访问 `/v1/xijian/characters` 为 401，带 cookie 为 200；`/assets/app.js` 200。
+- 无头浏览器（Playwright，1280×820）：历史消息渲染 2 条、粗体正常；真实发送一条后 mock 后端流式回复渲染完整，控制台无报错。

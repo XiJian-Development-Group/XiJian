@@ -48,6 +48,7 @@ from xijian_api.runtime import (
     is_frozen,
     setup_external_libs,
 )
+from xijian_api.webui import register_webui
 from xijian_api.utils.log import (
     configure_logging,
     get_logger,
@@ -200,6 +201,7 @@ def create_app(*, testing: bool = False, config: Config | None = None) -> Flask:
     # Routes (root + every optional module that imports cleanly).
     # 注册路由（根路由 + 每个能干净导入的可选模块）。
     register_routes(app)
+    register_webui(app)
 
     global _VOICE_APP
     _VOICE_APP = app
@@ -643,6 +645,13 @@ def main(argv: list[str] | None = None) -> int:
     setup_external_libs()
     ensure_runtime_dirs()
 
+    # ``xijian web`` is handled before argparse: it never starts a server,
+    # it just opens the running instance in the default browser.
+    # ``xijian web`` 在 argparse 之前处理：它不启动服务，只把运行中的实例
+    # 在默认浏览器里打开。
+    if argv and argv[0] == "web":
+        return _open_web()
+
     args = parse_args(argv)
 
     # --version short-circuits before any heavy setup.
@@ -680,6 +689,29 @@ def main(argv: list[str] | None = None) -> int:
             traceback.format_exc(),
         )
         return 1
+
+
+def _open_web() -> int:
+    """Open the running Core's WebUI in the default browser.
+
+    在默认浏览器中打开运行中 Core 的 WebUI。
+    """
+    import json
+    import subprocess
+
+    from xijian_api.runtime import default_tmp_dir
+
+    discovery_file = default_tmp_dir() / "xijian_core.json"
+    try:
+        info = json.loads(discovery_file.read_text(encoding="utf-8"))
+        port = int(info["port"])
+    except Exception:
+        print("XiJian Core 没有在运行，找不到 discovery 文件：", discovery_file)
+        return 1
+    url = f"http://127.0.0.1:{port}/"
+    print(f"打开 {url}")
+    subprocess.run(["open", url], check=False)
+    return 0
 
 
 def _run(args: argparse.Namespace, log_file: Optional[str]) -> int:

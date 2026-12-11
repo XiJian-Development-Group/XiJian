@@ -61,6 +61,13 @@ root_bp = Blueprint("root", __name__)
 @root_bp.get("/")
 def root_index():
     """返回基本服务器身份信息。"""
+    # 浏览器打开根路径时给 WebUI 外壳；API 客户端继续拿到 JSON。
+    # Browsers get the WebUI shell at "/"; API clients keep the JSON envelope.
+    from xijian_api import webui
+
+    if webui.wants_html():
+        return webui.render_index_response()
+
     return jsonify(
         {
             "name": "xijian-api",
