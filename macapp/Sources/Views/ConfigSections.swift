@@ -218,6 +218,12 @@ struct AISourceConfigSection: View {
     /// 详细配置收进设置页；设置页传 true 显示完整表单。
     var showsDetails: Bool = true
 
+    /// 从服务商拉到模型列表后就换成下拉选择，没拉到就保留手填
+    @State private var remoteModels: [String] = []
+    @State private var isFetchingModels = false
+    @State private var modelFetchError: String?
+    @State private var modelFetchHint: String?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("", selection: Bindable(profile).aiSource) {
@@ -261,8 +267,56 @@ struct AISourceConfigSection: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    TextField(loc("模型 ID"), text: Bindable(profile).remoteModelID)
-                        .textFieldStyle(.roundedBorder)
+                    if remoteModels.isEmpty {
+                        TextField(loc("模型 ID"), text: Bindable(profile).remoteModelID)
+                            .textFieldStyle(.roundedBorder)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(loc("模型"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 64, alignment: .leading)
+                            Picker("", selection: Bindable(profile).remoteModelID) {
+                                ForEach(remoteModels, id: \.self) { id in
+                                    Text(id).tag(id)
+                                }
+                                Divider()
+                                Text(loc("自定义")).tag("")
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                        if profile.remoteModelID.isEmpty {
+                            TextField(loc("模型 ID"), text: Bindable(profile).remoteModelID)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await fetchModels() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isFetchingModels {
+                                    ProgressView().controlSize(.small)
+                                }
+                                Text(isFetchingModels ? loc("正在获取模型…") : loc("获取模型列表"))
+                            }
+                        }
+                        .disabled(isFetchingModels || profile.remoteEndpoint.isEmpty)
+
+                        if let modelFetchHint {
+                            Text(modelFetchHint)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let modelFetchError {
+                            Text(modelFetchError)
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .lineLimit(2)
+                        }
+                    }
 
                     if let preset = currentPreset {
                         VStack(alignment: .leading, spacing: 2) {
@@ -287,6 +341,29 @@ struct AISourceConfigSection: View {
                 }
         }
     }
+    }
+
+    /// 拉模型列表：同时充当「连接测试」，失败把服务商的原因显示出来。
+    private func fetchModels() async {
+        isFetchingModels = true
+        modelFetchError = nil
+        modelFetchHint = nil
+        defer { isFetchingModels = false }
+        let result = await CoreManager.shared.fetchRemoteModelIDs(
+            endpoint: profile.remoteEndpoint,
+            apiKey: profile.remoteToken
+        )
+        switch result {
+        case .success(let ids):
+            remoteModels = ids.sorted()
+            modelFetchHint = loc("已获取 %d 个模型", ids.count)
+            if !ids.isEmpty, !ids.contains(profile.remoteModelID) {
+                profile.remoteModelID = ids[0]
+            }
+            profile.applyAISourceToCore()
+        case .failure(let error):
+            modelFetchError = error.localizedDescription
+        }
     }
 
     /// 当前端点对应的预置；对不上就是「自定义」

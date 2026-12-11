@@ -87,19 +87,24 @@ final class UserProfileSettingsTests: XCTestCase {
 
     // MARK: - AI 来源应用到 Core
 
-    func testApplyAISourceRemoteConfiguresCore() {
+    /// 远程 AI 只是把推理交给服务商，Core 仍在本机跑。
+    /// 曾经的实现把 App 的 HTTP 客户端指向服务商地址（useCustomServer = true），
+    /// 结果角色、记忆、世界这些本地接口全被发到服务商域名下，回一串 401。
+    func testApplyAISourceRemoteKeepsLocalCore() {
         CoreManager.shared.resetForTesting()
+        CoreManager.shared.useCustomServer = false
+        CoreManager.shared.customBaseURL = ""
+        CoreManager.shared.customToken = ""
+
         profile.aiSource = .remote
         profile.remoteEndpoint = "http://example.com:9000"
         profile.remoteToken = "tok-123"
         profile.applyAISourceToCore()
-        XCTAssertTrue(CoreManager.shared.useCustomServer, "远程来源应启用自定义服务器")
-        XCTAssertEqual(CoreManager.shared.customBaseURL, "http://example.com:9000")
-        XCTAssertEqual(CoreManager.shared.customToken, "tok-123")
-        // resetForTesting 不清 custom server 三字段，手动还原避免污染其他测试
-        CoreManager.shared.useCustomServer = false
-        CoreManager.shared.customBaseURL = ""
-        CoreManager.shared.customToken = ""
+
+        XCTAssertFalse(CoreManager.shared.useCustomServer, "远程来源不应把 App 指向服务商")
+        XCTAssertEqual(CoreManager.shared.customBaseURL, "", "不应改写自定义服务器地址")
+        XCTAssertEqual(CoreManager.shared.customToken, "", "不应把服务商密钥当作 Core token")
+
         CoreManager.shared.resetForTesting()
     }
 

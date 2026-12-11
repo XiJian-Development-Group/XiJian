@@ -147,17 +147,20 @@ public final class UserProfileSettings {
         aliases = updated
     }
 
-    /// 将 AI 来源应用到 CoreManager（远程 → useCustomServer；本地 → 关闭）。
+    /// 将 AI 来源应用到 CoreManager。
+    /// 关键点：远程 AI 不等于「自定义服务器」。Core 始终在本机跑，远程只负责
+    /// 推理；把 useCustomServer 打开会让角色、记忆、世界这些本地接口被发到
+    /// 服务商域名下，回一串 401。远程配置改为登记成 Core 里的 AI 后端 + 模型。
     /// 与 CoreManager 同 module，直接引用 CoreManager.shared。
     public func applyAISourceToCore() {
         let core = CoreManager.shared
-        switch aiSource {
-        case .local:
-            core.useCustomServer = false
-        case .remote:
-            core.useCustomServer = true
-            if !remoteEndpoint.isEmpty { core.customBaseURL = remoteEndpoint }
-            core.customToken = remoteToken
+        core.useCustomServer = false
+        guard aiSource == .remote else { return }
+        let endpoint = remoteEndpoint
+        let key = remoteToken
+        let model = remoteModelID
+        Task { @MainActor in
+            await core.syncRemoteProvider(endpoint: endpoint, apiKey: key, modelID: model)
         }
     }
 }

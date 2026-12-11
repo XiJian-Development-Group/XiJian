@@ -45,7 +45,7 @@ struct OnboardingView: View {
         HStack {
             Spacer()
             HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { i in
+                ForEach(0..<4, id: \.self) { i in
                     Circle()
                         .fill(i == page ? Color.accentColor : Color.secondary.opacity(0.3))
                         .frame(width: 8, height: 8)
@@ -64,6 +64,7 @@ struct OnboardingView: View {
         switch page {
         case 0: WelcomePageView()
         case 1: ConfigPageView()
+        case 2: PersonalizePageView()
         default: FinalPageView()
         }
     }
@@ -88,7 +89,7 @@ struct OnboardingView: View {
             Button {
                 advance()
             } label: {
-                if page >= 2 {
+                if page >= 3 {
                     Label(loc("开始使用"), systemImage: "sparkles")
                 } else {
                     Label(loc("下一页"), systemImage: "chevron.right")
@@ -103,7 +104,7 @@ struct OnboardingView: View {
     // MARK: 翻页 / 完成
 
     private func advance() {
-        if page < 2 {
+        if page < 3 {
             withAnimation(.spring(response: 0.4, dampingFraction: 1.0)) { page += 1 }
         } else {
             complete()
@@ -176,7 +177,109 @@ private struct ConfigPageView: View {
     }
 }
 
-// MARK: - 第三页：结束（烟花）
+
+// MARK: - 第三页：关于你 + 起始内容
+
+/// 关于你与起始内容：称呼、身份描述，以及是否现在导入资源包。
+/// 这些字段会直接进对话上下文，所以放在引导里比埋在设置里更好找。
+private struct PersonalizePageView: View {
+    @Environment(UserProfileSettings.self) private var profile
+    @Environment(CoreManager.self) private var core
+
+    @State private var isImporting = false
+    @State private var importMessage: String?
+    @State private var importFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: XJSpacing.md) {
+            Text(loc("关于你"))
+                .font(.title2.bold())
+            Text(loc("角色会用这些信息称呼你。留空也能用，之后在设置里随时能改。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            XJSettingRow(title: loc("怎么称呼你")) {
+                TextField(loc("例如：阿星"), text: Bindable(profile).userName)
+                    .textFieldStyle(.roundedBorder)
+            }
+            .xjCard()
+
+            XJSettingRow(title: loc("角色需要知道的关于你的事")) {
+                TextEditor(text: Bindable(profile).identityDescription)
+                    .font(.body)
+                    .frame(minHeight: 72)
+                    .padding(6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color(.textBackgroundColor))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    )
+            }
+            .xjCard()
+
+            Divider().padding(.vertical, 4)
+
+            Text(loc("起始内容"))
+                .font(.headline)
+            Text(loc("隙间不自带角色和世界。可以从资源包导入，也可以进去以后自己建。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 12) {
+                Button {
+                    Task { await importPack() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isImporting { ProgressView().controlSize(.small) }
+                        Text(isImporting ? loc("正在导入…") : loc("导入资源包…"))
+                    }
+                }
+                .disabled(isImporting || core.makeClient() == nil)
+
+                if let importMessage {
+                    Text(importMessage)
+                        .font(.caption2)
+                        .foregroundStyle(importFailed ? .red : .secondary)
+                        .lineLimit(2)
+                } else if core.makeClient() == nil {
+                    Text(loc("Core 未运行，导入需要它先启动"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: 640)
+    }
+
+    private func importPack() async {
+        let panel = NSOpenPanel()
+        panel.title = loc("选择资源包")
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let client = core.makeClient() else {
+            importFailed = true
+            importMessage = loc("Core 未运行")
+            return
+        }
+        isImporting = true
+        defer { isImporting = false }
+        do {
+            let pack = try await client.installPack(path: url.path)
+            importFailed = false
+            importMessage = loc("已导入：%@", pack.name)
+        } catch {
+            importFailed = true
+            importMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 第四页：结束（烟花）
+
 
 /// 结束页：烟花动效 + 结束语
 private struct FinalPageView: View {

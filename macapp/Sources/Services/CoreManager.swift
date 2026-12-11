@@ -360,6 +360,17 @@ public final class CoreManager {
         self.token = token
         appendLog(loc("[XiJian] Core 就绪：http://127.0.0.1:%lld（token 已读取）", actualPort))
         state = .running(port: actualPort)
+
+        // Core 刚起来时把「远程 AI」配置补登记一次：设置项可能是在 Core
+        // 没运行时改的，那时同步请求发不出去。
+        let profile = UserProfileSettings.shared
+        if profile.aiSource == .remote {
+            await syncRemoteProvider(
+                endpoint: profile.remoteEndpoint,
+                apiKey: profile.remoteToken,
+                modelID: profile.remoteModelID
+            )
+        }
     }
 
     // MARK: - 停止 / 重启

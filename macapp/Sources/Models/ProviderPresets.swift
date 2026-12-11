@@ -27,6 +27,14 @@ enum ProviderPresets {
         .init(id: "openrouter", name: "OpenRouter",
               baseURL: "https://openrouter.ai/api/v1",
               modelHint: "openai/gpt-4o-mini", note: "聚合多家模型，一个密钥可用"),
+        .init(id: "opencode-zen", name: "OpenCode Zen（按量付费）",
+              baseURL: "https://opencode.ai/inference/openai/v1",
+              modelHint: "deepseek-v4.1-flash / glm-5.3",
+              note: "Console 的按量付费网关，密钥以 oc_sk_ 开头"),
+        .init(id: "opencode-go", name: "OpenCode Go（订阅）",
+              baseURL: "https://opencode.ai/inference/go/openai/v1",
+              modelHint: "deepseek-v4.1-flash / kimi-k2.5",
+              note: "Go / Go Plus 订阅专用端点，需要工作区的 Go 订阅"),
         .init(id: "anthropic-proxy", name: "Anthropic (OpenAI 兼容网关)",
               baseURL: "https://api.anthropic.com/v1",
               modelHint: "claude-sonnet-4", note: "需要网关做格式转换"),
@@ -196,6 +204,17 @@ enum ProviderPresets {
               baseURL: "http://127.0.0.1:3000/v1",
               modelHint: "按渠道配置", note: nil),
     ]
+
+    /// OpenCode Go 要求每个请求带稳定的会话 ID（`x-opencode-session`），
+    /// 否则会被判成不合格客户端。按 baseURL 自动补上，用户不用手填。
+    static func requiredHeaders(forBaseURL url: String) -> [String: String] {
+        guard let host = URL(string: url)?.host, host.contains("opencode.ai") else { return [:] }
+        return ["x-opencode-session": "xijian-" + stableSessionID()]
+    }
+
+    /// 进程内稳定即可：同一个后端反复请求复用同一个会话，避免缓存失效。
+    private static let sessionID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    private static func stableSessionID() -> String { sessionID }
 
     static func preset(for id: String) -> ProviderPreset? {
         all.first { $0.id == id }
