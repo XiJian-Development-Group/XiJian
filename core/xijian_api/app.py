@@ -645,12 +645,14 @@ def main(argv: list[str] | None = None) -> int:
     setup_external_libs()
     ensure_runtime_dirs()
 
-    # ``xijian web`` is handled before argparse: it never starts a server,
-    # it just opens the running instance in the default browser.
-    # ``xijian web`` 在 argparse 之前处理：它不启动服务，只把运行中的实例
-    # 在默认浏览器里打开。
-    if argv and argv[0] == "web":
-        return _open_web()
+    # ``xijian <command>`` 在 argparse 之前分发：这些命令都不启动服务。
+    # ``xijian <command>`` dispatches before argparse; none of these start
+    # the server themselves.
+    if argv:
+        from xijian_api.cli import COMMANDS, dispatch
+
+        if argv[0] in COMMANDS:
+            return dispatch(list(argv))
 
     args = parse_args(argv)
 

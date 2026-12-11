@@ -138,24 +138,17 @@ def setup_token(config: Config) -> str:
         _LOGGER.info("loaded bearer token from %s (kept=%s)", path, keep)
         return _TOKEN
 
-    # No file present.
-    # 文件不存在。
-    if not config.dev:
-        # Production: refuse to start without a pre-provisioned token.
-        # 生产环境：拒绝在没有预置令牌的情况下启动。
-        raise RuntimeError(
-            f"token file {path} missing and XIJIAN_DEV not set; "
-            "the API cannot start without a bearer token."
-        )
-
-    # Dev mode: generate a fresh token and write it to the canonical path.
-    # 开发模式：生成新令牌并写入标准路径。
+    # No file present: provision one.  v2 起 Core 自己持有令牌，
+    # launchd 直接拉起时没有界面进程替它预置文件。
+    # No file present: provision one.  From v2 on the Core owns its token;
+    # launchd starts it without a UI process to pre-seed the file.
     token = secrets.token_hex(32)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(token, encoding="utf-8")
         os.chmod(path, 0o600)
     except OSError as exc:
-        _LOGGER.error("failed to write dev token file %s: %s", path, exc)
+        _LOGGER.error("failed to write token file %s: %s", path, exc)
         raise
 
     _TOKEN = token
@@ -164,7 +157,7 @@ def setup_token(config: Config) -> str:
     # removed (S1) so tokens never leak into process logs.
     # 只记录*路径*——绝不记录令牌值本身。开发令牌以前会以明文打印到
     # stderr；该行已被删除 (S1)，使令牌永远不会泄露到进程日志中。
-    _LOGGER.info("dev token written to %s", path)
+    _LOGGER.info("token provisioned at %s (dev=%s)", path, config.dev)
 
     def _cleanup_dev_token() -> None:
         """Remove the dev token file at process exit if it still holds
@@ -185,7 +178,11 @@ def setup_token(config: Config) -> str:
         except OSError:
             pass
 
-    atexit.register(_cleanup_dev_token)
+        if config.dev:
+            # Dev tokens are disposable; a provisioned production token must
+            # survive restarts so clients keep working.
+            # 开发令牌用完即弃；自置的生产令牌必须跨重启保留。
+            atexit.register(_cleanup_dev_token)
     return _TOKEN
 
 

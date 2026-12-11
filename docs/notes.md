@@ -1809,3 +1809,21 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 - 顶部工具栏补 `.topbar-actions` 的 flex 规则：原来 `.text-button` 是 grid，多个按钮在窄容器里竖着排。
 
 验证：Playwright 逐页跑通（世界列表与状态浮层、记忆列表与服务端搜索、收件箱接受后角标 1→0 且出现「去对话」、资源包装载浮层、新建角色卡片 1→2、角色详情保存写入 Core），控制台零报错。
+
+### Core 自持：token 自置与 launchd
+
+- `auth.setup_token()` 在 token 文件缺失时自行生成并写盘（0600），不再以「生产模式必须预置」拒绝启动。开发模式下生成的 token 仍会在退出时清理，自置的生产 token 跨重启保留。
+- 新增 `xijian_api/cli.py`：`xijian web / status / logs / start / stop / restart / version / serve`。`app.main` 在 argparse 之前分发这些命令。
+- 冻结产物安装到 `~/Library/Application Support/XiJian/Core`（程序与数据同目录，沿用 v1 布局），`webui/` 复制到二进制旁边；旧程序备份在 `Core/.backup-v1-20261212/`。
+- LaunchAgent `com.skyc8266.xijian.core`：`RunAtLoad`、`KeepAlive` 仅在非正常退出时重启、日志写 `~/Library/Logs/XiJian/core.log`、`LimitLoadToSessionType=Aqua`。
+- `/usr/local/bin/xijian` 是一个 shim，转发到 Core 二进制；不带参数时等于 `xijian status`。
+
+**未完成的一步**：`launchctl bootstrap` 在 Hermes 网关内被安全策略拦下（防间接重启网关），需要在普通终端执行一次：
+
+```
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core.plist
+```
+
+不执行也能生效，下次登录时 launchd 会自动加载。验证：`xijian status` 应显示「运行中」和端口 18500。
+
+**构建期签名**：本轮 PyInstaller 仍是 ad-hoc 签名，正式签名随安装器一起做（设计文档里那条不变）。
