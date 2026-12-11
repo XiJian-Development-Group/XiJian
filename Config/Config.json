@@ -46,7 +46,7 @@
     "Main": "v0.0.1-Beta",
     "CoreApi": "v1.1.0",
     "DevKit": "v1.6.2",
-    "macOSUIApp": "1.2.0",
+    "macOSUIApp": "1.3.0",
     "iOSUIApp": "Unavailable",
     "CommonUIApp": "Unavailable"
   },

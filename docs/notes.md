@@ -1685,6 +1685,29 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 
 ---
 
+## 2026-12-11 · 远程 AI 满屏 401、模型列表、OpenCode 提供商、引导页扩充
+
+### 症状与根因
+选「远程 AI」之后到处报「鉴权失败（token 无效）」的 401。根因不在密钥：`UserProfileSettings.applyAISourceToCore()` 在远程分支里把 `CoreManager.useCustomServer` 置真，并把 `customBaseURL/customToken` 设成服务商地址与密钥。`makeClient()` 于是把所有请求发往服务商，`/v1/xijian/characters`、`/v1/xijian/worlds` 这些本地路由在服务商那边不存在或不被接受，回 401，而 App 把任何 401 都显示成 token 无效。
+
+### 改动
+- 远程 AI 不再改写 App 的目标地址：Core 始终本机运行，远程只是推理出口。远程配置改走 Core 已有的 AI 后端 + 动态模型机制：`RemoteProviderSync.swift` 里 `syncRemoteProvider` 建/更新名为 `XiJian Remote` 的后端（base_url、密钥、额外请求头），再按模型 ID 登记一条动态模型。Core 启动完成、引导完成、设置里改配置时都会触发一次。
+- 设置与欢迎页共用 `AISourceConfigSection`：新增「获取模型列表」，先确保后端已登记，再走 `GET /v1/xijian/backends/<id>/remote-models`（Core 代理请求 `{base_url}/models`），成功把模型 ID 变成下拉选择，失败显示服务商返回的原因。
+- 提供商加 OpenCode Zen（`https://opencode.ai/inference/openai/v1`）与 OpenCode Go（`https://opencode.ai/inference/go/openai/v1`）。Go 要求请求带 `x-opencode-session`，按端点自动补，取值是进程内稳定的伪会话 ID。
+- 引导页三页扩到四页：新增「关于你」（`userName`、`identityDescription`）与起始内容（`NSOpenPanel` 选资源包 → `POST /v1/xijian/packs/install`；Core 未运行时明说需要先启动）。
+
+### 验证
+- macapp：`xcodebuild test` 213 tests, 0 failures（原 `testApplyAISourceRemoteConfiguresCore` 断言的是旧行为，改成断言远程来源不会打开 `useCustomServer`、不会改写 `customBaseURL/customToken`）。
+- 链路实测（本机 Core + 假服务商）：`POST /v1/xijian/backends` 建后端 → `GET /v1/xijian/backends/<id>/remote-models` 返回 `mock-model-a/b` → `POST /v1/xijian/models` 登记 → `GET /v1/models` 列表里出现 `mock-model-a`，与 App 的模型选择器读的是同一个接口。
+- 假服务商只实现 `GET /v1/models`，测试后进程与临时目录都已清理。
+
+### 没动的与原因
+- 没有改动 Core 的鉴权逻辑：本地 token 校验本身没问题，问题在客户端发错了目标。
+- 远程模型不会自动变成聊天默认模型：仍由用户在模型选择器里挑，避免改了他的选择。
+- 引导页的「导入资源包」需要 Core 已运行；首启时 Core 通常已经起来，没起来会明确提示。
+
+---
+
 ---
 
 ## 维护约定
