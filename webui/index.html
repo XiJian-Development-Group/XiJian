@@ -26,6 +26,23 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5A2 2 0 0 1 5.5 3.5h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H5.5a2 2 0 0 1-2-2z"/></svg>
         <span>对话</span>
       </button>
+      <button class="nav-item" data-view="worlds">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M3.2 8.4h13.6M3.2 11.6h13.6M10 3c1.9 1.9 2.8 4.4 2.8 7s-.9 5.1-2.8 7c-1.9-1.9-2.8-4.4-2.8-7S8.1 4.9 10 3z"/></svg>
+        <span>世界</span>
+      </button>
+      <button class="nav-item" data-view="memory">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5h6l3 3v10H6z"/><path d="M12 3.5v3h3M8 10h5M8 13h5"/></svg>
+        <span>记忆</span>
+      </button>
+      <button class="nav-item" data-view="inbox">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13v8h-13z"/><path d="M3.5 6.5 10 11l6.5-4.5"/></svg>
+        <span>收件箱</span>
+        <span class="nav-badge" id="inboxBadge" hidden>0</span>
+      </button>
+      <button class="nav-item" data-view="packs">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 16 7v6l-6 3.5L4 13V7z"/><path d="M4 7l6 3.5L16 7M10 10.5v6"/></svg>
+        <span>资源包</span>
+      </button>
       <button class="nav-item" data-view="characters">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.2"/><path d="M3.8 16.5c.9-3 3.3-4.5 6.2-4.5s5.3 1.5 6.2 4.5"/></svg>
         <span>角色</span>
@@ -94,13 +111,68 @@
       <header class="topbar">
         <div class="topbar-identity"><h1 class="page-title">角色</h1></div>
         <div class="topbar-actions">
+          <button class="text-button" id="newCharacterButton">新建角色</button>
           <button class="text-button" id="refreshCharacters">刷新</button>
         </div>
       </header>
       <div class="page-body">
+        <div class="detail-panel" id="characterDetail" hidden></div>
         <div class="card-grid" id="characterGrid"></div>
         <p class="page-empty" id="charactersEmpty" hidden>还没有角色。可以在旧版 App 或 DevKit 里导入资源包。</p>
       </div>
+    </section>
+
+
+    <!-- 世界 -->
+    <section class="view" id="view-worlds" hidden>
+      <header class="topbar">
+        <div class="topbar-identity"><h1 class="page-title">世界</h1></div>
+        <div class="topbar-actions">
+          <button class="text-button" id="newWorldButton">新建世界</button>
+          <button class="text-button" id="refreshWorlds">刷新</button>
+        </div>
+      </header>
+      <div class="page-body" id="worldsBody"></div>
+    </section>
+
+    <!-- 记忆 -->
+    <section class="view" id="view-memory" hidden>
+      <header class="topbar">
+        <div class="topbar-identity"><h1 class="page-title">记忆</h1></div>
+        <div class="topbar-actions">
+          <select id="memoryCharacterFilter" class="model-select"></select>
+          <input id="memorySearch" class="search-field" type="search" placeholder="搜索记忆" aria-label="搜索记忆">
+          <button class="text-button" id="newMemoryButton">新建</button>
+        </div>
+      </header>
+      <div class="page-body" id="memoryBody"></div>
+    </section>
+
+    <!-- 收件箱 -->
+    <section class="view" id="view-inbox" hidden>
+      <header class="topbar">
+        <div class="topbar-identity">
+          <h1 class="page-title">收件箱</h1>
+          <span class="topbar-sub" id="inboxSub"></span>
+        </div>
+        <div class="topbar-actions">
+          <button class="text-button" id="scanInboxButton">扫描一次</button>
+          <button class="text-button" id="refreshInbox">刷新</button>
+        </div>
+      </header>
+      <div class="page-body" id="inboxBody"></div>
+    </section>
+
+    <!-- 资源包 -->
+    <section class="view" id="view-packs" hidden>
+      <header class="topbar">
+        <div class="topbar-identity"><h1 class="page-title">资源包</h1></div>
+        <div class="topbar-actions">
+          <button class="text-button" id="installPackButton">安装</button>
+          <button class="text-button" id="rescanPacksButton">重新扫描</button>
+        </div>
+      </header>
+      <div class="page-body" id="packsBody"></div>
     </section>
 
     <!-- 设置 -->
@@ -117,12 +189,14 @@
         </div>
         <div class="group">
           <div class="group-title">说明</div>
-          <p class="prose">这一版是 v2 的第一阶段：Core 自己常驻，界面在浏览器里。世界、记忆、收件箱与桌面宠物在后续版本里接进来。</p>
+          <p class="prose">这是 v2 的第一阶段：Core 自己托管界面，浏览器直接打开就能用。桌面宠物、系统通知与开机自启在后续版本里接进来。</p>
         </div>
       </div>
     </section>
   </main>
 </div>
+
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
 <template id="messageTemplate">
   <div class="message">

@@ -2,6 +2,20 @@
 // 无构建步骤，原生 ES 模块。状态尽量少，能算的都算出来。
 
 import { api, streamChat } from "./api.js";
+import {
+  openForm,
+  createMemoryDialog,
+  createWorldDialog,
+  installPackDialog,
+  refreshInboxBadge,
+  renderCharacterDetail,
+  renderInbox,
+  renderMemory,
+  renderPacks,
+  renderWorlds,
+  setMemoryFilter,
+  toast,
+} from "./views.js";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
@@ -80,6 +94,7 @@ function characterDescription(character) {
   const text =
     character?.description ||
     character?.summary ||
+    character?.persona_doc ||
     character?.persona ||
     character?.bio ||
     "";
@@ -120,11 +135,33 @@ function setView(view) {
     if (current) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
-  for (const name of ["chat", "characters", "settings"]) {
-    $(`#view-${name}`).hidden = name !== view;
+  for (const name of ["chat", "worlds", "memory", "inbox", "packs", "characters", "settings"]) {
+    const section = $(`#view-${name}`);
+    if (section) section.hidden = name !== view;
   }
-  if (view === "characters") renderCharacterGrid();
-  if (view === "settings") renderSettings();
+  switch (view) {
+    case "characters":
+      $("#characterDetail").hidden = true;
+      renderCharacterGrid();
+      break;
+    case "worlds":
+      renderWorlds($("#worldsBody"), ctx);
+      break;
+    case "memory":
+      renderMemory($("#memoryBody"), ctx);
+      break;
+    case "inbox":
+      renderInbox($("#inboxBody"), ctx);
+      break;
+    case "packs":
+      renderPacks($("#packsBody"));
+      break;
+    case "settings":
+      renderSettings();
+      break;
+    default:
+      renderThread();
+  }
 }
 
 function renderRecent() {
@@ -323,12 +360,28 @@ function renderCharacterGrid() {
 
     card.append(portrait, name, desc);
     card.addEventListener("click", () => {
-      selectCharacter(character.id);
-      setView("chat");
+      renderCharacterDetail($("#characterDetail"), character, ctx);
     });
     grid.append(card);
   }
 }
+
+const ctx = {
+  state,
+  api,
+  characterName,
+  characterByID,
+  openChat: (characterID) => {
+    if (characterID) selectCharacter(characterID);
+    setView("chat");
+    $("#input").focus();
+  },
+  reloadCharacters: async () => {
+    await loadCharacters();
+    syncCharacterSelect();
+    renderCharacterGrid();
+  },
+};
 
 function renderSettings() {
   $("#settingsURL").textContent = location.origin;
@@ -528,6 +581,7 @@ async function boot() {
   renderRecent();
   setView("chat");
   autoGrow();
+  refreshInboxBadge();
 }
 
 // 事件绑定
@@ -546,6 +600,30 @@ $("#characterSelect").addEventListener("change", (event) => {
   } else {
     state.currentCharacterID = null;
     saveConversations();
+  }
+});
+
+$("#newCharacterButton").addEventListener("click", async () => {
+  const values = await openForm({
+    title: "新建角色",
+    fields: [
+      { name: "display_name", label: "显示名", placeholder: "例如：林晚" },
+      { name: "persona_doc", label: "人设", type: "textarea", rows: 5 },
+    ],
+    submitLabel: "创建",
+  });
+  if (!values?.display_name) return;
+  try {
+    await api.createCharacter({
+      display_name: values.display_name,
+      persona_doc: values.persona_doc ?? "",
+    });
+    toast("角色已创建");
+    await loadCharacters();
+    syncCharacterSelect();
+    renderCharacterGrid();
+  } catch (error) {
+    toast(error.message, "error");
   }
 });
 
@@ -570,6 +648,51 @@ $("#input").addEventListener("keydown", (event) => {
 });
 
 $("#stopButton").addEventListener("click", stop);
+
+// 世界
+$("#newWorldButton").addEventListener("click", async () => {
+  if (await createWorldDialog()) await renderWorlds($("#worldsBody"), ctx);
+});
+$("#refreshWorlds").addEventListener("click", () => renderWorlds($("#worldsBody"), ctx));
+
+// 记忆
+$("#newMemoryButton").addEventListener("click", async () => {
+  if (await createMemoryDialog(ctx)) await renderMemory($("#memoryBody"), ctx);
+});
+let memorySearchTimer = null;
+$("#memorySearch").addEventListener("input", (event) => {
+  clearTimeout(memorySearchTimer);
+  memorySearchTimer = setTimeout(() => {
+    setMemoryFilter("query", event.target.value.trim(), ctx, $("#memoryBody"));
+  }, 280);
+});
+$("#memoryCharacterFilter").addEventListener("change", (event) => {
+  setMemoryFilter("characterID", event.target.value, ctx, $("#memoryBody"));
+});
+
+// 收件箱
+$("#refreshInbox").addEventListener("click", () => renderInbox($("#inboxBody"), ctx));
+$("#scanInboxButton").addEventListener("click", async () => {
+  try {
+    await api.scanInitiated();
+    toast("扫描完成");
+    await renderInbox($("#inboxBody"), ctx);
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
+
+// 资源包
+$("#installPackButton").addEventListener("click", () => installPackDialog(() => renderPacks($("#packsBody"))));
+$("#rescanPacksButton").addEventListener("click", async () => {
+  try {
+    await api.rescanPacks();
+    toast("已重新扫描");
+    await renderPacks($("#packsBody"));
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
 
 // ⌘K / Ctrl+K 聚焦输入框
 window.addEventListener("keydown", (event) => {

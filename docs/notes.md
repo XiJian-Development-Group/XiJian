@@ -1798,3 +1798,14 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 - `core/tests/test_webui.py` 9 条通过；`test_auth.py` / `test_healthz.py` / `test_errors_dual_format.py` 回归通过。
 - 真进程探针（端口 18982，`XIJIAN_DEV=1`）：`/healthz` 200；带 `Accept: text/html` 的 `/` 返回外壳并下发 cookie；无 cookie 访问 `/v1/xijian/characters` 为 401，带 cookie 为 200；`/assets/app.js` 200。
 - 无头浏览器（Playwright，1280×820）：历史消息渲染 2 条、粗体正常；真实发送一条后 mock 后端流式回复渲染完整，控制台无报错。
+
+### 第一阶段的第二遍：把其余页面接进 WebUI
+
+- 新增 `webui/assets/views.js`：世界（列表、状态浮层、切换、删除、新建）、记忆（列表、服务端搜索、新建、编辑、删除、按角色筛选）、收件箱（列表、接受/拒绝/忽略、去对话、角标）、资源包（列表、上传安装、按路径安装、卸载、重新扫描）、角色详情（显示名/人设/默认情绪、保存、删除、开始对话）与角色新建。
+- 角色卡片改为打开详情，不再直接进对话；详情里给「返回列表」。
+- 收件箱状态文案中文化：pending 待处理、accepted 已接受、declined 已拒绝、ignored 已忽略。
+- 记忆搜索的返回是 `{entry, score}`，列表接口直接给 entry，渲染层统一摊平，两处不会画空。
+- 资源包安装的文件选择改成自定义按钮加文件名，绕开浏览器原生英文文案。
+- 顶部工具栏补 `.topbar-actions` 的 flex 规则：原来 `.text-button` 是 grid，多个按钮在窄容器里竖着排。
+
+验证：Playwright 逐页跑通（世界列表与状态浮层、记忆列表与服务端搜索、收件箱接受后角标 1→0 且出现「去对话」、资源包装载浮层、新建角色卡片 1→2、角色详情保存写入 Core），控制台零报错。

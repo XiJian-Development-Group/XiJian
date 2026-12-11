@@ -51,6 +51,52 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ role, content }),
     }),
+  worlds: () => request("/v1/xijian/worlds?limit=100"),
+  world: (id) => request(`/v1/xijian/worlds/${encodeURIComponent(id)}`),
+  worldState: (id) => request(`/v1/xijian/worlds/${encodeURIComponent(id)}/state`),
+  switchWorld: (id) =>
+    request(`/v1/xijian/worlds/${encodeURIComponent(id)}/switch`, { method: "POST", body: "{}" }),
+  createWorld: (name) =>
+    request("/v1/xijian/worlds", { method: "POST", body: JSON.stringify({ name }) }),
+  deleteWorld: (id) =>
+    request(`/v1/xijian/worlds/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  memoryEntries: (query = {}) => {
+    const params = new URLSearchParams({ limit: "100", ...query });
+    return request(`/v1/xijian/memory/entries?${params}`);
+  },
+  deleteMemory: (id) =>
+    request(`/v1/xijian/memory/entries/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  initiatedActions: (query = {}) => {
+    const params = new URLSearchParams({ limit: "100", ...query });
+    return request(`/v1/xijian/initiated-actions?${params}`);
+  },
+  respondInitiated: (id, response) =>
+    request(`/v1/xijian/initiated-actions/${encodeURIComponent(id)}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ user_response: response }),
+    }),
+  scanInitiated: () =>
+    request("/v1/xijian/initiated-actions/scan", { method: "POST", body: "{}" }),
+
+  packs: () => request("/v1/xijian/packs"),
+  uninstallPack: (id) =>
+    request(`/v1/xijian/packs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  installPackPath: (path) =>
+    request("/v1/xijian/packs/install", { method: "POST", body: JSON.stringify({ path }) }),
+  rescanPacks: () => request("/v1/xijian/packs/rescan", { method: "POST", body: "{}" }),
+
+  createCharacter: (payload) =>
+    request("/v1/xijian/characters", { method: "POST", body: JSON.stringify(payload) }),
+  updateCharacter: (id, patch) =>
+    request(`/v1/xijian/characters/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteCharacter: (id) =>
+    request(`/v1/xijian/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   abort: (requestID) =>
     request("/v1/chat/abort", {
       method: "POST",
