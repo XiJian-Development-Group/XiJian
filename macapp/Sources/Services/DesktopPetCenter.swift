@@ -251,6 +251,38 @@ public final class DesktopPetCenter: ObservableObject {
         }
     }
 
+    /// 按角色 ID 启用壁纸：界面上的「启用」按钮不该依赖本地角色列表是否加载好。
+    func activateWallpaper(characterID: String) async {
+        guard let client else { return }
+        do {
+            let existing = wallpapers.first { $0.characterID == characterID }
+            let record: DynamicWallpaper
+            if let existing {
+                record = try await client.setDynamicWallpaperActive(id: existing.id, active: true)
+            } else {
+                let created = try await client.createDynamicWallpaper(
+                    characterID: characterID, worldID: nil, envSettings: nil)
+                record = try await client.setDynamicWallpaperActive(id: created.id, active: true)
+            }
+            var copy = record
+            copy.isActive = true
+            if let index = wallpapers.firstIndex(where: { $0.id == copy.id }) {
+                wallpapers[index] = copy
+            } else {
+                wallpapers.append(copy)
+            }
+            if let pet = pets.first(where: { $0.characterID == characterID }),
+               let window = petWindows[pet.id] {
+                window.orderOut(nil)
+            }
+            syncWallpaperWindow()
+            syncWindows()
+            lastError = nil
+        } catch {
+            lastError = loc("启用动态壁纸失败：%@", error.localizedDescription)
+        }
+    }
+
     /// 把角色设为动态壁纸（同一角色已有记录就复用）
     func activateWallpaper(for character: CharacterInfo) async {
         guard let client else { return }
@@ -287,8 +319,15 @@ public final class DesktopPetCenter: ObservableObject {
     func deactivateWallpaper(_ wallpaper: DynamicWallpaper) async {
         guard let client else { return }
         do {
-            _ = try await client.setDynamicWallpaperActive(id: wallpaper.id, active: false)
-            wallpapers.removeAll { $0.id == wallpaper.id }
+            let updated = try await client.setDynamicWallpaperActive(id: wallpaper.id, active: false)
+            // 留一条「未启用」记录，否则这一行从列表消失、也没法再打开
+            var copy = updated
+            copy.isActive = false
+            if let index = wallpapers.firstIndex(where: { $0.id == copy.id }) {
+                wallpapers[index] = copy
+            } else {
+                wallpapers.append(copy)
+            }
             syncWallpaperWindow()
             syncWindows()
         } catch {

@@ -11,7 +11,8 @@ struct HomeView: View {
     @Environment(UserProfileSettings.self) private var profile
     @State private var appVM = AppViewModel.shared
     @State private var characterVM = CharacterViewModel()
-    @State private var pinnedCharacterIDs: Set<String> = []
+    /// 固定角色：Store 是唯一数据源，卡片和首页读同一份
+    @State private var pins = PinnedCharactersStore.shared
     @State private var isLoadingCharacters = false
     @State private var recentCharacterTimes: [String: TimeInterval] = [:]
     @State private var showCallSheet = false
@@ -204,11 +205,8 @@ struct HomeView: View {
                 LazyHStack(spacing: XJSpacing.md) {
                     ForEach(pinnedCharacters) { character in
                         PinnedCharacterCard(character: character) {
+                            appVM.pendingCharacterID = character.id
                             appVM.selectedTab = .characters
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                characterVM.detail = character
-                                Task { await characterVM.loadDetail(character.id) }
-                            }
                         }
                         .xjFadeUp(delay: 0.35)
                     }
@@ -219,7 +217,7 @@ struct HomeView: View {
     }
 
     private var pinnedCharacters: [CharacterInfo] {
-        characterVM.characters.filter { pinnedCharacterIDs.contains($0.id) }
+        characterVM.characters.filter { pins.isPinned($0.id) }
     }
 
     private var recentCharacters: [CharacterInfo] {
@@ -272,14 +270,8 @@ struct HomeView: View {
         isLoadingCharacters = true
         defer { isLoadingCharacters = false }
 
-        // 从 UserDefaults 读取固定角色 ID 集合
-        let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: XJDefaultsKey.pinnedCharacters),
-           let ids = try? JSONDecoder().decode(Set<String>.self, from: data) {
-            pinnedCharacterIDs = ids
-        }
-
         // 读取最近对话时间
+        let defaults = UserDefaults.standard
         if let times = defaults.dictionary(forKey: XJDefaultsKey.characterLastChatTime) as? [String: TimeInterval] {
             recentCharacterTimes = times
         }
@@ -846,8 +838,8 @@ struct PinnedCharacterCard: View {
             Button {
                 togglePin()
             } label: {
-                Label(pinnedCharacterIDs.contains(character.id) ? loc("取消固定") : loc("固定到首页"),
-                      systemImage: pinnedCharacterIDs.contains(character.id) ? "pin.slash" : "pin")
+                Label(isPinned ? loc("取消固定") : loc("固定到首页"),
+                      systemImage: isPinned ? "pin.slash" : "pin")
             }
 
             Divider()
@@ -860,23 +852,9 @@ struct PinnedCharacterCard: View {
         }
     }
 
-    @AppStorage(XJDefaultsKey.pinnedCharacters) private var pinnedCharactersData: Data = Data()
-    private var pinnedCharacterIDs: Set<String> {
-        get {
-            (try? JSONDecoder().decode(Set<String>.self, from: pinnedCharactersData)) ?? []
-        }
-        set {
-            pinnedCharactersData = (try? JSONEncoder().encode(newValue)) ?? Data()
-        }
-    }
+    private var isPinned: Bool { PinnedCharactersStore.shared.isPinned(character.id) }
 
     private func togglePin() {
-        var ids = pinnedCharacterIDs
-        if ids.contains(character.id) {
-            ids.remove(character.id)
-        } else {
-            ids.insert(character.id)
-        }
-        pinnedCharactersData = (try? JSONEncoder().encode(ids)) ?? Data()
+        PinnedCharactersStore.shared.toggle(character.id)
     }
 }

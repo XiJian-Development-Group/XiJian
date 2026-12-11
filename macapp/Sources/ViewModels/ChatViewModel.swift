@@ -84,6 +84,18 @@ final class ChatViewModel {
         }
     }
 
+    /// 进入对话页时调用：没有会话就建一个，有会话就把历史读回来。
+    /// 之前 loadMessages 从来没有被调用过，重启后界面永远空白。
+    func restoreChat() async {
+        guard core.makeClient() != nil else { return }
+        if sessionID == nil {
+            await newSession()
+        }
+        if messages.isEmpty {
+            await loadMessages()
+        }
+    }
+
     /// 删除当前会话
     func deleteCurrentSession() async {
         stopStreaming()
@@ -103,25 +115,26 @@ final class ChatViewModel {
     // MARK: 发送
 
     /// 发送用户消息并流式接收回复
-    func send(text: String) async {
+    @discardableResult
+    func send(text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         // 僵尸态自愈：上一次任务实际已结束但 isStreaming 未复位的极端情况。
         if isStreaming {
             if streamingTask == nil { isStreaming = false }
         }
         guard !isStreaming else {
             presentError(loc("上一条消息仍在生成中，请稍候或点击停止。"))
-            return
+            return false
         }
         guard let client = core.makeClient() else {
             presentError(loc("Core 未运行，无法发送消息。请先在设置中启动 Core。"))
-            return
+            return false
         }
         if models.isEmpty { await loadModels() }
         guard let model = selectedModel else {
             presentError(loc("没有可用模型，无法发送消息。"))
-            return
+            return false
         }
 
         // 确保会话存在
@@ -131,7 +144,7 @@ final class ChatViewModel {
                 sessionID = session.id
             } catch {
                 presentError(error)
-                return
+                return false
             }
         }
 
@@ -224,6 +237,8 @@ final class ChatViewModel {
                 }
             } catch {
                 if !Task.isCancelled {
+                    // 失败也要收走预先插入的空回复气泡，否则界面留个永远的空白条
+                    trimEmptyAssistantMessage()
                     presentError(error)
                 }
             }
@@ -231,6 +246,7 @@ final class ChatViewModel {
             streamRequestID = nil
             streamingTask = nil
         }
+        return true
     }
 
     /// 停止生成（取消流 + 通知服务端中止）

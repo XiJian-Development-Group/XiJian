@@ -7,8 +7,10 @@ import XiJianKit
 /// 一切操作都回写服务端 `POST /v1/xijian/initiated-actions/<id>/respond`。
 struct InitiatedInboxView: View {
     @Environment(CoreManager.self) private var core
-    @State private var center = InitiatedActionCenter.shared
+    @ObservedObject private var center = InitiatedActionCenter.shared
     @State private var isRefreshing = false
+    @State private var respondingIDs: Set<String> = []
+    @State private var appVM = AppViewModel.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -139,15 +141,26 @@ struct InitiatedInboxView: View {
                         .foregroundStyle(action.isPending ? Color.accentColor : .secondary)
                     Spacer()
                     if action.isPending {
-                        Button(loc("接受")) {
-                            Task { await center.respond(action, with: .accepted) }
+                        if respondingIDs.contains(action.id) {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button(loc("接受")) {
+                                respond(action, with: .accepted)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            Button(loc("拒绝")) {
+                                respond(action, with: .declined)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        Button(loc("拒绝")) {
-                            Task { await center.respond(action, with: .declined) }
+                    } else if action.statusValue == .accepted {
+                        Button(loc("去对话")) {
+                            appVM.selectedCharacterID = action.characterID
+                            appVM.selectedTab = .chat
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.link)
                         .controlSize(.small)
                     }
                 }
@@ -160,6 +173,14 @@ struct InitiatedInboxView: View {
             RoundedRectangle(cornerRadius: XJRadius.card, style: .continuous)
                 .strokeBorder(.quaternary, lineWidth: 0.5)
         )
+    }
+
+    private func respond(_ action: InitiatedAction, with response: InitiatedAction.Response) {
+        respondingIDs.insert(action.id)
+        Task {
+            await center.respond(action, with: response)
+            respondingIDs.remove(action.id)
+        }
     }
 
     private func avatar(for action: InitiatedAction) -> some View {

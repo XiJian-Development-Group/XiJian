@@ -13692,6 +13692,166 @@
           }
         }
       }
+    },
+    "删除会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete conversation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話を削除"
+          }
+        }
+      }
+    },
+    "删除当前会话？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this conversation?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話を削除しますか？"
+          }
+        }
+      }
+    },
+    "当前会话和里面的消息都会从服务端删掉，不能恢复。想保留旧内容请用「新会话」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The conversation and its messages are deleted from the server and cannot be restored. To keep it, use \"New conversation\" instead."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話とメッセージはサーバーから削除され、元に戻せません。残す場合は「新しい会話」を使ってください。"
+          }
+        }
+      }
+    },
+    "删除当前会话及其消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this conversation and its messages"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話とメッセージを削除"
+          }
+        }
+      }
+    },
+    "新建会话（保留当前会话）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New conversation (keeps the current one)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい会話（現在の会話は残す）"
+          }
+        }
+      }
+    },
+    "移除这个桌宠？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this desktop pet?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデスクトップペットを外しますか？"
+          }
+        }
+      }
+    },
+    "桌宠窗口会一并关闭。角色本身不会被删除。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its window closes. The character itself is not deleted."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィンドウも閉じます。キャラクター自体は削除されません。"
+          }
+        }
+      }
+    },
+    "去对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チャットを開く"
+          }
+        }
+      }
+    },
+    "角色列表没有加载出来：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load the character list: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャラクター一覧を読み込めませんでした：%@"
+          }
+        }
+      }
+    },
+    "已接受，去对话里继续": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accepted — continue in chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承諾しました。チャットで続けてください"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -101,6 +101,15 @@ public final class InitiatedActionCenter: ObservableObject {
     @Published public private(set) var inbox: [InitiatedAction] = []
     /// 未读数量（用于侧边栏角标）
     @Published public private(set) var unreadCount: Int = 0
+
+    /// 已经看过/回过的动作 id。服务端只有 pending 状态，刷新后未读会被重新算出来，
+    /// 所以本地记住看过的那些，角标就不会点完已读又回来。
+    private var readIDs: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: "xijian.inbox.readIDs") ?? [])
+
+    private var newUnread: Int {
+        inbox.filter { $0.isPending && !readIDs.contains($0.id) }.count
+    }
     /// 是否已连上 WS
     @Published public private(set) var isListening: Bool = false
     /// 最近一次错误（文案，直接展示）
@@ -198,7 +207,7 @@ public final class InitiatedActionCenter: ObservableObject {
             inbox[index] = merged
         } else {
             inbox.insert(merged, at: 0)
-            if merged.isPending { unreadCount += 1 }
+            if merged.isPending { unreadCount = newUnread }
         }
         sortInbox()
         if notify, notificationsEnabled, notificationsAuthorized, !notifiedIDs.contains(merged.id) {
@@ -220,7 +229,7 @@ public final class InitiatedActionCenter: ObservableObject {
                 notifiedIDs.insert(actions[index].id)
             }
             inbox = actions
-            unreadCount = pendingCount
+            unreadCount = newUnread
             lastError = nil
         } catch {
             lastError = loc("收件箱加载失败：%@", error.localizedDescription)
@@ -262,6 +271,10 @@ public final class InitiatedActionCenter: ObservableObject {
 
     /// 全部未读标为已读（打开收件箱时调用）
     func markAllRead() {
+        for action in inbox where action.isPending {
+            readIDs.insert(action.id)
+        }
+        UserDefaults.standard.set(Array(readIDs.suffix(200)), forKey: "xijian.inbox.readIDs")
         unreadCount = 0
     }
 
@@ -314,7 +327,7 @@ public final class InitiatedActionCenter: ObservableObject {
     }
 
     private func recountUnread() {
-        unreadCount = inbox.filter(\.isPending).count
+        unreadCount = newUnread
     }
 
     private func sortInbox() {

@@ -14,6 +14,7 @@ struct CharacterListView: View {
     @State private var showCreateSheet = false
     @State private var editingCharacter: CharacterInfo?
     @State private var pendingDelete: CharacterInfo?
+    @State private var appVM = AppViewModel.shared
 
     var body: some View {
         NavigationStack {
@@ -36,6 +37,10 @@ struct CharacterListView: View {
                                 showDetail = true
                             }
                             .contextMenu {
+                                Button(PinnedCharactersStore.shared.isPinned(character.id)
+                                       ? loc("取消固定") : loc("固定到首页")) {
+                                    PinnedCharactersStore.shared.toggle(character.id)
+                                }
                                 Button(loc("编辑")) { editingCharacter = character }
                                 Button(role: .destructive) {
                                     pendingDelete = character
@@ -109,6 +114,10 @@ struct CharacterListView: View {
         }
         .task {
             await viewModel.refresh()
+            consumePendingCharacter()
+        }
+        .onChange(of: appVM.pendingCharacterID) { _, _ in
+            consumePendingCharacter()
         }
         .onChange(of: viewModel.showError) { _, newValue in
             if newValue {
@@ -117,6 +126,14 @@ struct CharacterListView: View {
                 viewModel.showError = false
             }
         }
+    }
+
+    /// 首页点卡片会带一个待打开的角色 ID 过来
+    private func consumePendingCharacter() {
+        guard let id = appVM.pendingCharacterID else { return }
+        appVM.pendingCharacterID = nil
+        selectedID = id
+        showDetail = true
     }
 
     private var emptyState: some View {

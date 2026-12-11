@@ -4,8 +4,9 @@ import XiJianKit
 /// 桌面：桌宠与动态壁纸的管理页（规格 §A8）。
 struct DesktopView: View {
     @Environment(CoreManager.self) private var core
-    @State private var center = DesktopPetCenter.shared
-    @State private var executor = DesktopActionExecutor.shared
+    @ObservedObject private var center = DesktopPetCenter.shared
+    @ObservedObject private var executor = DesktopActionExecutor.shared
+    @State private var pendingDeletePet: DesktopPet?
     @State private var characterVM = CharacterViewModel()
     @State private var isLoading = false
 
@@ -21,6 +22,20 @@ struct DesktopView: View {
             .padding(XJSpacing.lg)
         }
         .background(BackgroundLayerView().opacity(0.2))
+        .confirmationDialog(loc("移除这个桌宠？"), isPresented: Binding(
+            get: { pendingDeletePet != nil },
+            set: { if !$0 { pendingDeletePet = nil } }
+        ), titleVisibility: .visible) {
+            Button(loc("移除"), role: .destructive) {
+                if let pet = pendingDeletePet {
+                    Task { await center.removePet(pet) }
+                }
+                pendingDeletePet = nil
+            }
+            Button(loc("取消"), role: .cancel) { pendingDeletePet = nil }
+        } message: {
+            Text(loc("桌宠窗口会一并关闭。角色本身不会被删除。"))
+        }
         .task {
             isLoading = true
             await characterVM.refresh()
@@ -78,7 +93,7 @@ struct DesktopView: View {
 
                 Spacer()
                 Button(role: .destructive) {
-                    Task { await center.removePet(pet) }
+                    pendingDeletePet = pet
                 } label: {
                     Image(systemName: "trash")
                 }
@@ -191,11 +206,7 @@ struct DesktopView: View {
                             }
                         } else {
                             Button(loc("启用")) {
-                                Task {
-                                    if let character = characterVM.characters.first(where: { $0.id == wallpaper.characterID }) {
-                                        await center.activateWallpaper(for: character)
-                                    }
-                                }
+                                Task { await center.activateWallpaper(characterID: wallpaper.characterID) }
                             }
                         }
                     }
@@ -212,7 +223,19 @@ struct DesktopView: View {
         VStack(alignment: .leading, spacing: XJSpacing.sm) {
             sectionTitle(loc("角色"), icon: "person.2.fill")
             if characterVM.characters.isEmpty {
-                emptyNote(isLoading ? loc("正在读取角色") : loc("还没有角色"))
+                if let error = characterVM.errorMessage, !isLoading {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(loc("角色列表没有加载出来：%@", error))
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                        Button(loc("重试")) {
+                            Task { await characterVM.refresh() }
+                        }
+                        .controlSize(.small)
+                    }
+                } else {
+                    emptyNote(isLoading ? loc("正在读取角色") : loc("还没有角色"))
+                }
             } else {
                 ForEach(characterVM.characters) { character in
                     HStack {

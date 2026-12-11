@@ -16,9 +16,11 @@ struct ChatView: View {
     @State private var voiceCallVM: VoiceCallViewModel?
     // A8 屏幕感知
     @State private var isPerceiving = false
+    @State private var showClearConfirm = false
 
     var body: some View {
         VStack(spacing: 0) {
+            chatLoadTask
             header
             Divider()
             messagesList
@@ -34,6 +36,14 @@ struct ChatView: View {
             )
         }
         .background(theme.appearanceMode == .dark ? Color.black.opacity(0.2) : Color(nsColor: .windowBackgroundColor))
+        .confirmationDialog(loc("删除当前会话？"), isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button(loc("删除"), role: .destructive) {
+                Task { await viewModel.clearChat() }
+            }
+            Button(loc("取消"), role: .cancel) {}
+        } message: {
+            Text(loc("当前会话和里面的消息都会从服务端删掉，不能恢复。想保留旧内容请用「新会话」。"))
+        }
         .alert(loc("出错了"), isPresented: $showError) {
             Button(loc("好"), role: .cancel) {}
         } message: {
@@ -56,6 +66,14 @@ struct ChatView: View {
     private var coreIsRunning: Bool {
         if case .running = core.state { return true }
         return false
+    }
+
+    /// 进页面时恢复会话：之前没有任何地方调 loadMessages，
+    /// 重启以后聊天记录永远是空白页。
+    private var chatLoadTask: some View {
+        Color.clear
+            .frame(height: 0)
+            .task { await viewModel.restoreChat() }
     }
 
     // MARK: 顶部栏
@@ -152,14 +170,16 @@ struct ChatView: View {
             } label: {
                 Label(loc("新会话"), systemImage: "plus.bubble")
             }
-            .help(loc("新建会话"))
+            .help(loc("新建会话（保留当前会话）"))
+            .disabled(!coreIsRunning)
 
             Button {
-                Task { await viewModel.clearChat() }
+                showClearConfirm = true
             } label: {
-                Label(loc("清空"), systemImage: "trash")
+                Label(loc("删除会话"), systemImage: "trash")
             }
-            .help(loc("清空当前会话"))
+            .help(loc("删除当前会话及其消息"))
+            .disabled(!coreIsRunning)
 
             // 参数弹窗
             Button {
@@ -286,8 +306,12 @@ struct ChatView: View {
     private func send() async {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        inputText = ""
-        await viewModel.send(text: text)
+        // 发送失败（Core 没起来、没有模型、建会话失败）时把文字留在输入框，
+        // 之前是先清空再发，失败一次用户就得重打。
+        let ok = await viewModel.send(text: text)
+        if ok, inputText.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+            inputText = ""
+        }
     }
 }
 
@@ -429,7 +453,6 @@ struct CharacterWorldPicker: View {
                 }
             }
         }
-        .labelsHidden()
         .frame(maxWidth: .infinity)
     }
 

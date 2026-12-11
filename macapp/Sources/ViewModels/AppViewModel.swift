@@ -55,6 +55,8 @@ public final class AppViewModel {
     // MARK: 导航
 
     public var selectedTab: Tab = .home
+    /// 首页点角色卡片时带过去的目标角色，角色页读到后清空
+    public var pendingCharacterID: String?
 
     // MARK: 全局聊天参数（UserDefaults 持久化）
 
