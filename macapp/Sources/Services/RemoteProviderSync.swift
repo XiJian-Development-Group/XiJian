@@ -10,6 +10,23 @@ import Foundation
 
 extension APIClient {
 
+    /// 用「还没保存」的服务商配置拉模型列表。引导页与新建后端都走这条，
+    /// 顺带充当连接测试：密钥不对时 Core 回一条能看懂的 502。
+    func fetchProviderModels(baseURL: String,
+                             apiKey: String,
+                             headers: [String: String] = [:]) async throws -> [String] {
+        struct Item: Codable { let id: String }
+        struct Envelope: Codable { let data: [Item] }
+
+        var body: [String: JSONValue] = ["base_url": .string(baseURL)]
+        if !apiKey.isEmpty { body["api_key"] = .string(apiKey) }
+        if !headers.isEmpty {
+            body["headers"] = .object(headers.mapValues { .string($0) })
+        }
+        let envelope: Envelope = try await post("/v1/xijian/provider/models", body: body)
+        return envelope.data.map(\.id)
+    }
+
     /// 列出 Core 里登记的模型（含动态添加的远程模型）。
     func listXijianModels() async throws -> [ModelInfo] {
         let envelope: ListEnvelope<ModelInfo> = try await get("/v1/xijian/models")

@@ -77,13 +77,13 @@ Section(loc("数据管理")) {
                     NavigationLink {
                         AIBackendSettingsView()
                     } label: {
-                        Label("AI 后端配置", systemImage: "server.rack")
+                        Label(loc("AI 后端配置"), systemImage: "server.rack")
                             .foregroundStyle(theme.accentColor)
                     }
                     NavigationLink {
                         ModelManagementView()
                     } label: {
-                        Label("模型管理", systemImage: "cube.box.fill")
+                        Label(loc("模型管理"), systemImage: "cube.box.fill")
                             .foregroundStyle(theme.accentColor)
                     }
                     NavigationLink {

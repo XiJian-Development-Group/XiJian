@@ -308,24 +308,17 @@ def delete_model(model_id: str):
     return ("", 204)
 
 
-@bp.get("/v1/xijian/backends/<backend_id>/remote-models")
-def list_remote_models(backend_id: str):
-    """代理拉取指定后端可用的远程模型列表（GET {base_url}/models）。
+def _fetch_remote_model_list(base_url: str, api_key: str, extra_headers: dict) -> list[dict]:
+    """按 OpenAI 兼容约定拉取 ``{base_url}/models``，返回归一化的 id 列表。
 
-    返回 ``{"object": "list", "data": [{"id": ..., ...}, ...]}``，
-    连接失败返回 502 与明确错误信息。
+    抽成公共实现是因为有两个入口：已保存的后端（按 backend_id）与尚未保存的
+    临时配置（引导页/新建后端时手填的 base_url 与密钥）。
     """
-    backend = state.ai_backends.get(backend_id)
-    if backend is None:
-        raise ApiError(404, "backend not found", "not_found_error", code="backend_not_found")
-
-    base_url = (backend.get("base_url") or "").strip().rstrip("/")
+    base_url = (base_url or "").strip().rstrip("/")
     if not base_url:
-        raise ApiError(400, "backend has no base_url", "invalid_request_error", code="missing_base_url")
+        raise ApiError(400, "base_url is required", "invalid_request_error", code="missing_base_url")
 
-    api_key = keychain.get_secret(backend_id) or backend.get("api_key") or ""
-    extra_headers = backend.get("headers") or {}
-    headers = dict(extra_headers)
+    headers = dict(extra_headers or {})
     if api_key:
         headers.setdefault("Authorization", f"Bearer {api_key}")
 
@@ -337,6 +330,13 @@ def list_remote_models(backend_id: str):
     except httpx.RequestError as exc:
         raise ApiError(502, f"无法连接后端：{exc}", "backend_error", code="backend_connection_failed")
 
+    if resp.status_code == 401:
+        raise ApiError(
+            502,
+            "服务商拒绝了这个密钥（HTTP 401），请检查密钥是否有效、是否有该模型的权限",
+            "backend_error",
+            code="backend_unauthorized",
+        )
     if resp.status_code >= 400:
         raise ApiError(
             502,
@@ -359,7 +359,44 @@ def list_remote_models(backend_id: str):
             normalized.append({"id": str(item["id"]), "owned_by": item.get("owned_by", "")})
         elif isinstance(item, str):
             normalized.append({"id": item, "owned_by": ""})
+    return normalized
 
+
+@bp.get("/v1/xijian/backends/<backend_id>/remote-models")
+def list_remote_models(backend_id: str):
+    """代理拉取指定后端可用的远程模型列表（GET {base_url}/models）。
+
+    返回 ``{"object": "list", "data": [{"id": ..., ...}, ...]}``，连接失败返回 502 与明确错误信息。
+    """
+    backend = state.ai_backends.get(backend_id)
+    if backend is None:
+        raise ApiError(404, "backend not found", "not_found_error", code="backend_not_found")
+
+    api_key = keychain.get_secret(backend_id) or backend.get("api_key") or ""
+    normalized = _fetch_remote_model_list(
+        backend.get("base_url") or "",
+        api_key,
+        backend.get("headers") or {},
+    )
+    return jsonify({"object": "list", "data": normalized})
+
+
+@bp.post("/v1/xijian/provider/models")
+def list_provider_models():
+    """用「尚未保存」的服务商配置拉模型列表。
+
+    新建后端、欢迎页填远程 AI 时都还没有 backend 记录，没法走
+    ``/backends/<id>/remote-models``。这里直接接受 base_url / 密钥 / 额外请求头，
+    顺带充当连接测试：密钥不对会回一条能看懂的 502。
+    """
+    payload = request.get_json(silent=True) or {}
+    base_url = str(payload.get("base_url") or "").strip()
+    api_key = str(payload.get("api_key") or "")
+    headers = payload.get("headers") or {}
+    if not isinstance(headers, dict):
+        raise ApiError(400, "headers must be an object", "invalid_request_error", code="invalid_headers")
+
+    normalized = _fetch_remote_model_list(base_url, api_key, headers)
     return jsonify({"object": "list", "data": normalized})
 
 

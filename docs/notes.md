@@ -1711,6 +1711,29 @@ selection 绑定（绑定点在图标或行空白处不生效，表现为「点�
 
 ---
 
+## 2026-12-11 · 设置与引导统一：服务商配置只有一套界面
+
+### 症状
+欢迎页能挑提供商、能填端点与密钥，进设置里改「AI 后端」却只有手填名称、类型、Base URL、Key 四栏：没有提供商列表，没有模型列表，也没有测试连接。同一件事两处两套做法。
+
+### 改动
+- 新增 `Views/ProviderConfigFields.swift`：提供商（60+ 条）、端点、密钥、模型（可下拉可手填）、「测试连接并获取模型」。欢迎页的 `AISourceConfigSection` 与设置里的后端编辑表单都用它，行为一致。
+- Core 新增 `POST /v1/xijian/provider/models`：接受尚未保存的 base_url / 密钥 / 额外请求头，代理请求 `{base_url}/models` 并归一化返回。原来的 `GET /v1/xijian/backends/<id>/remote-models` 内部复用同一个实现 `_fetch_remote_model_list`。密钥被拒时回 502 `backend_unauthorized`，消息写明「服务商拒绝了这个密钥」。
+- 设置里的后端编辑器重写：选提供商自动填端点与名称、密钥走钥匙串、保存时把选中的模型登记进 Core（`POST /v1/xijian/models`），聊天页模型选择器才看得到。
+- `UserProfileSettings` 增 `remoteProviderID`，用于回显选中的预置。
+- 顺带把 `ModelManagementView` 与 `SettingsView` 里剩下的 28 条硬编码中文改成 `loc()`，三语补齐；本地 AI 源的说明从「模型下载功能即将开放」改成实际行为（本地模型在「模型」页加载，也可以从服务商导入远程模型）。
+
+### 验证
+- core：`pytest core/tests/test_provider_models_probe.py` 4 passed（本地假服务商：正常返回、缺 base_url 400、401 → 502 `backend_unauthorized`、已保存后端走同一实现）。
+- macapp：`xcodebuild test` 213 tests, 0 failures。
+- 真实链路上一轮已验：建后端 → 拉模型 → 登记 → `/v1/models` 出现该模型。
+
+### 没动的与原因
+- 没有做「全量功能审计」：用户要求下一个版本功能全量完成，这需要逐页核对（每个按钮对应的接口、每种失败的提示、空态与权限），不是一次提交能收尾的。本次只修了他指出的设置/引导不一致与本地化遗漏。
+- 本地模型的下载（从 HuggingFace 拉权重）仍未做，Core 只支持加载已放在磁盘的 MLX / GGUF 模型。
+
+---
+
 ---
 
 ## 维护约定

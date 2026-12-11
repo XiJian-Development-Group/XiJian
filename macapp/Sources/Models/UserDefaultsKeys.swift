@@ -41,6 +41,7 @@ enum XJDefaultsKey {
     /// 远程 API token 的「已配置」标记（明文值本身在 Keychain，见 S7）
     static let profileRemoteTokenConfigured = "xijian.profile.remoteTokenConfigured"
     static let profileRemoteModelID = "xijian.profile.remoteModelID"
+    static let profileRemoteProviderID = "xijian.profile.remoteProviderID"
     static let profileNotificationState = "xijian.profile.notificationState"
     static let profileBackgroundActivity = "xijian.profile.backgroundActivity"
 

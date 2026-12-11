@@ -16,7 +16,7 @@ private struct BackendRow: View {
                     Text(backend.name)
                         .font(.headline)
                     if backend.isDefault {
-                        Text("默认")
+                        Text(loc("默认"))
                             .font(.caption)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -32,12 +32,12 @@ private struct BackendRow: View {
             }
             Spacer()
             Menu {
-                Button("编辑", systemImage: "pencil", action: onEdit)
+                Button(loc("编辑"), systemImage: "pencil", action: onEdit)
                 Divider()
                 Button(role: .destructive) {
                     Task { await onDelete() }
                 } label: {
-                    Label("删除", systemImage: "trash")
+                    Label(loc("删除"), systemImage: "trash")
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -77,55 +77,58 @@ struct AIBackendSettingsView: View {
                     )
                 }
                 if backends.isEmpty {
-                    Text("暂无 AI 后端配置")
+                    Text(loc("还没有配置 AI 后端。点右上角添加，选一个提供商，填密钥，测试连接后会列出可用模型。"))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, 20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 12)
                 }
             } header: {
                 HStack {
-                    Text("AI 后端")
+                    Text(loc("AI 后端"))
                     Spacer()
                     Button {
                         showAddSheet = true
                     } label: {
-                        Label("添加后端", systemImage: "plus.circle.fill")
+                        Label(loc("添加后端"), systemImage: "plus.circle.fill")
                     }
+                    .disabled(core.makeClient() == nil)
                 }
             }
 
             if let editing = editingBackend {
-                Section("编辑后端：\(editing.name)") {
-                    BackendEditForm(backend: editing) { updated in
-                        Task { await updateBackend(updated) }
+                Section(loc("编辑后端：%@", editing.name)) {
+                    BackendEditForm(backend: editing) { updated, modelID in
+                        Task { await updateBackend(updated, modelID: modelID) }
                     } onCancel: {
                         editingBackend = nil
                     }
                 }
             }
         }
-        .navigationTitle("AI 后端")
+        .navigationTitle(loc("AI 后端"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     showAddSheet = true
                 } label: {
-                    Label("添加后端", systemImage: "plus")
+                    Label(loc("添加后端"), systemImage: "plus")
                 }
+                .disabled(core.makeClient() == nil)
             }
         }
         .sheet(isPresented: $showAddSheet) {
             NavigationStack {
-                BackendEditForm(backend: nil) { new in
-                    Task { await addBackend(new) }
+                BackendEditForm(backend: nil) { new, modelID in
+                    Task { await addBackend(new, modelID: modelID) }
                 } onCancel: {
                     showAddSheet = false
                 }
             }
         }
         .task { await loadBackends() }
-        .alert("错误", isPresented: $showError, presenting: errorMessage) { _ in
-            Button("好") {}
+        .alert(loc("错误"), isPresented: $showError, presenting: errorMessage) { _ in
+            Button(loc("好")) {}
         } message: { msg in
             Text(msg)
         }
@@ -133,6 +136,7 @@ struct AIBackendSettingsView: View {
     }
 
     private func loadBackends() async {
+        guard core.makeClient() != nil else { return }
         isLoading = true
         defer { isLoading = false }
         do {
@@ -144,19 +148,20 @@ struct AIBackendSettingsView: View {
         }
     }
 
-    private func addBackend(_ backend: AIBackend) async {
+    private func addBackend(_ backend: AIBackend, modelID: String) async {
         do {
             let client = try core.makeClientOrThrow()
             let created = try await client.createAIBackend(backend)
             backends.append(created)
             showAddSheet = false
+            try await registerModelIfNeeded(modelID, backendID: created.id, client: client)
         } catch {
             errorMessage = error.localizedDescription
             showError = true
         }
     }
 
-    private func updateBackend(_ backend: AIBackend) async {
+    private func updateBackend(_ backend: AIBackend, modelID: String) async {
         do {
             let client = try core.makeClientOrThrow()
             let updated = try await client.updateAIBackend(backend)
@@ -164,10 +169,20 @@ struct AIBackendSettingsView: View {
                 backends[idx] = updated
             }
             editingBackend = nil
+            try await registerModelIfNeeded(modelID, backendID: updated.id, client: client)
         } catch {
             errorMessage = error.localizedDescription
             showError = true
         }
+    }
+
+    /// 把选中的模型登记进 Core，聊天页的模型选择器才看得到它。
+    private func registerModelIfNeeded(_ modelID: String, backendID: String, client: APIClient) async throws {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let models = try await client.listXijianModels()
+        guard !models.contains(where: { $0.id == trimmed }) else { return }
+        try await client.createXijianModel(name: trimmed, backendID: backendID)
     }
 
     private func deleteBackend(_ backend: AIBackend) async {
@@ -182,21 +197,25 @@ struct AIBackendSettingsView: View {
     }
 }
 
-/// 后端编辑表单
+/// 后端编辑表单：与欢迎页共用同一块服务商配置（提供商、端点、密钥、模型列表）
 private struct BackendEditForm: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var providerID = ProviderPresets.customID
     @State private var name = ""
-    @State private var type = "openai"
+    @State private var type = "openai_compatible"
     @State private var baseURL = ""
     @State private var apiKey = ""
+    @State private var modelID = ""
+    @State private var headers: [String: String] = [:]
     @State private var isDefault = false
     @State private var isSaving = false
+    @State private var lastAutoName = ""
 
     let backend: AIBackend?
-    let onSave: (AIBackend) -> Void
+    let onSave: (AIBackend, String) -> Void
     let onCancel: () -> Void
 
-    init(backend: AIBackend?, onSave: @escaping (AIBackend) -> Void, onCancel: @escaping () -> Void) {
+    init(backend: AIBackend?, onSave: @escaping (AIBackend, String) -> Void, onCancel: @escaping () -> Void) {
         self.backend = backend
         self.onSave = onSave
         self.onCancel = onCancel
@@ -206,52 +225,70 @@ private struct BackendEditForm: View {
             _type = State(initialValue: backend.type)
             _baseURL = State(initialValue: backend.baseURL)
             _apiKey = State(initialValue: backend.apiKey)
+            _headers = State(initialValue: backend.headers)
             _isDefault = State(initialValue: backend.isDefault)
+            _providerID = State(initialValue: ProviderPresets.preset(forBaseURL: backend.baseURL)?.id ?? ProviderPresets.customID)
         }
     }
 
     var body: some View {
         Form {
-            Section("基本信息") {
-                TextField("名称", text: $name)
-                Picker("类型", selection: $type) {
-                    Text("OpenAI 官方").tag("openai")
-                    Text("兼容 OpenAI 协议（自定义端点）").tag("openai_compatible")
-                }
-                .pickerStyle(.segmented)
-                TextField("Base URL", text: $baseURL)
-                    .textFieldStyle(.roundedBorder)
-                SecureField("API Key", text: $apiKey)
-                    .textFieldStyle(.roundedBorder)
+            Section(loc("服务商")) {
+                ProviderConfigFields(
+                    providerID: $providerID,
+                    baseURL: $baseURL,
+                    apiKey: $apiKey,
+                    modelID: $modelID,
+                    extraHeaders: $headers
+                )
             }
 
-            Section("其他") {
-                Toggle("设为默认", isOn: $isDefault)
+            Section(loc("名称")) {
+                TextField(loc("给这个后端起个名字"), text: $name)
+                    .textFieldStyle(.roundedBorder)
             }
 
             Section {
-                Button("保存") { save() }
-                    .disabled(isSaving)
+                Toggle(loc("设为默认后端"), isOn: $isDefault)
+                Text(loc("保存后会把选中的模型登记进 Core，聊天页的模型选择器里就能看到它。"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Button(loc("取消")) { onCancel(); dismiss() }
+                    Spacer()
+                    Button(loc("保存")) { save() }
+                        .disabled(isSaving || baseURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
             }
         }
         .padding()
-        .frame(minWidth: 400, idealWidth: 500)
+        .frame(minWidth: 520, idealWidth: 620)
+        .onChange(of: providerID) { _, newValue in
+            guard let preset = ProviderPresets.preset(for: newValue) else { return }
+            if name.trimmingCharacters(in: .whitespaces).isEmpty || name == lastAutoName {
+                name = preset.name
+                lastAutoName = preset.name
+            }
+        }
     }
 
     private func save() {
         isSaving = true
         let newBackend = AIBackend(
-            id: "",
-            name: name,
+            id: backend?.id ?? "",
+            name: name.trimmingCharacters(in: .whitespaces).isEmpty ? baseURL : name,
             type: type,
             baseURL: baseURL,
             apiKey: apiKey,
-            headers: [:],
+            headers: headers.merging(ProviderPresets.requiredHeaders(forBaseURL: baseURL)) { current, _ in current },
             isDefault: isDefault,
-            createdAt: Date(),
+            createdAt: backend?.createdAt ?? Date(),
             updatedAt: Date()
         )
-        onSave(newBackend)
+        onSave(newBackend, modelID)
         dismiss()
     }
 }

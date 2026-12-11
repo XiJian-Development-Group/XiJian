@@ -11692,6 +11692,582 @@
           }
         }
       }
+    },
+    "服务商": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダー"
+          }
+        }
+      }
+    },
+    "名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前"
+          }
+        }
+      }
+    },
+    "给这个后端起个名字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Give this backend a name"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックエンドに名前を付ける"
+          }
+        }
+      }
+    },
+    "设为默认后端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set as default backend"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既定のバックエンドにする"
+          }
+        }
+      }
+    },
+    "保存后会把选中的模型登记进 Core，聊天页的模型选择器里就能看到它。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving registers the selected model in Core so it shows up in the chat model picker."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存すると選択したモデルが Core に登録され、チャットのモデル選択に表示されます。"
+          }
+        }
+      }
+    },
+    "添加后端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add backend"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックエンドを追加"
+          }
+        }
+      }
+    },
+    "AI 后端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI backends"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI バックエンド"
+          }
+        }
+      }
+    },
+    "编辑后端：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit backend: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックエンドを編集：%@"
+          }
+        }
+      }
+    },
+    "还没有配置 AI 后端。点右上角添加，选一个提供商，填密钥，测试连接后会列出可用模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AI backend yet. Add one at the top right, pick a provider, paste the key; testing the connection lists the available models."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI バックエンドが未設定です。右上から追加し、プロバイダーを選んでキーを貼ると、接続テストで利用可能なモデルが一覧されます。"
+          }
+        }
+      }
+    },
+    "正在连接…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続中…"
+          }
+        }
+      }
+    },
+    "测试连接并获取模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test connection and list models"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続テストとモデル一覧"
+          }
+        }
+      }
+    },
+    "连接成功，可用模型 %d 个": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected — %d models available"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続成功、利用可能なモデル %d 件"
+          }
+        }
+      }
+    },
+    "粘贴服务商给你的密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste the key from your provider"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロバイダーのキーを貼り付け"
+          }
+        }
+      }
+    },
+    "https://api.example.com/v1": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https://api.example.com/v1"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https://api.example.com/v1"
+          }
+        }
+      }
+    },
+    "Core 未运行，先启动 Core 再测试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core is not running; start it first"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core が起動していません。先に起動してください"
+          }
+        }
+      }
+    },
+    "配好之后这里就是默认的远程 AI。想再加别的服务商，去设置 › AI 后端。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This becomes your default remote AI. To add more providers, use Settings › AI backends."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここが既定のリモート AI になります。他のプロバイダーは設定 › AI バックエンドで追加できます。"
+          }
+        }
+      }
+    },
+    "本地 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカル · %@"
+          }
+        }
+      }
+    },
+    "暂无本地模型。可在 Core 配置文件 config.toml 的 [[models]] 中注册 MLX / GGUF 模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No local models yet. Register MLX / GGUF models in the Core config.toml under [[models]]."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルモデルはまだありません。Core の config.toml の [[models]] に MLX / GGUF モデルを登録してください。"
+          }
+        }
+      }
+    },
+    "本地模型（MLX / GGUF）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local models (MLX / GGUF)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルモデル（MLX / GGUF）"
+          }
+        }
+      }
+    },
+    "本地模型在配置文件中注册，此处仅支持加载与卸载。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local models are registered in the config file; here you can only load and unload."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルモデルは設定ファイルで登録します。ここではロードとアンロードのみ可能です。"
+          }
+        }
+      }
+    },
+    "暂无远程模型，点击下方按钮添加。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No remote models yet. Use the button below to add some."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートモデルはまだありません。下のボタンから追加してください。"
+          }
+        }
+      }
+    },
+    "远程模型（OpenAI 兼容后端）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote models (OpenAI-compatible backends)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートモデル（OpenAI 互換バックエンド）"
+          }
+        }
+      }
+    },
+    "添加远程模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add remote model"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リモートモデルを追加"
+          }
+        }
+      }
+    },
+    "添加远程模型前，请先在 设置 → AI 后端 中完成后端配置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure a backend first in Settings → AI backends."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に 設定 → AI バックエンド でバックエンドを設定してください。"
+          }
+        }
+      }
+    },
+    "模型管理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル"
+          }
+        }
+      }
+    },
+    "目标后端": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backend"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対象バックエンド"
+          }
+        }
+      }
+    },
+    "添加方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How to add"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加方法"
+          }
+        }
+      }
+    },
+    "筛选…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "絞り込み…"
+          }
+        }
+      }
+    },
+    "后端未返回任何模型，请检查后端配置是否正确。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backend returned no models. Check its configuration."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックエンドがモデルを返しませんでした。設定を確認してください。"
+          }
+        }
+      }
+    },
+    "从后端获取可用模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetch models from backend"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックエンドからモデルを取得"
+          }
+        }
+      }
+    },
+    "手动输入模型 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter model IDs manually"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデル ID を手入力"
+          }
+        }
+      }
+    },
+    "支持英文逗号、空格或换行分隔，可一次输入多个。ID 需与后端实际提供的模型名一致。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate with commas, spaces or newlines to add several at once. IDs must match what the backend provides."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カンマ・空白・改行で区切って複数入力できます。ID はバックエンドが提供する名前と一致させてください。"
+          }
+        }
+      }
+    },
+    "共 %d 个可用模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d models available"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用可能なモデル %d 件"
+          }
+        }
+      }
+    },
+    "将添加以下 %d 个模型：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adding %d models:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の %d 件を追加します："
+          }
+        }
+      }
+    },
+    "AI 后端配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI backend configuration"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI バックエンド設定"
+          }
+        }
+      }
+    },
+    "使用本地 Core；本地模型放好后在「模型」页加载，也可以从服务商导入远程模型": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs on the local Core. Load local models on the Models page, or import remote models from a provider."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカル Core で動作します。ローカルモデルは「モデル」ページで読み込み、プロバイダーからリモートモデルを追加することもできます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -76,6 +76,8 @@ public final class UserProfileSettings {
     static let remoteTokenKeychainAccount = "xijian.profile.remoteToken"
     /// 远程模型 ID（暂不指定，可空）
     var remoteModelID: String { didSet { UserDefaults.standard.set(remoteModelID, forKey: XJDefaultsKey.profileRemoteModelID) } }
+    /// 选中的预置提供商 id（用于设置里回显；端点仍然是真的配置来源）
+    var remoteProviderID: String { didSet { UserDefaults.standard.set(remoteProviderID, forKey: XJDefaultsKey.profileRemoteProviderID) } }
     /// 通知权限状态
     var notificationState: NotificationState { didSet { UserDefaults.standard.set(notificationState.rawValue, forKey: XJDefaultsKey.profileNotificationState) } }
     /// 后台活动权限（防 App Nap）
@@ -100,6 +102,7 @@ public final class UserProfileSettings {
         }
         remoteToken = KeychainStore.shared.load(forKey: Self.remoteTokenKeychainAccount) ?? ""
         remoteModelID = d.string(forKey: XJDefaultsKey.profileRemoteModelID) ?? ""
+        remoteProviderID = d.string(forKey: XJDefaultsKey.profileRemoteProviderID) ?? ProviderPresets.customID
         notificationState = NotificationState(rawValue: d.string(forKey: XJDefaultsKey.profileNotificationState) ?? "") ?? .notDetermined
         backgroundActivityEnabled = d.bool(forKey: XJDefaultsKey.profileBackgroundActivity)
     }

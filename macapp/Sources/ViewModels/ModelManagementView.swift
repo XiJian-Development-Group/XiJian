@@ -29,10 +29,10 @@ private struct RemoteModelRow: View {
             }
             Spacer()
             if model.loaded {
-                Button("卸载") { Task { await onUnload() } }
+                Button(loc("卸载")) { Task { await onUnload() } }
                     .controlSize(.small)
             } else {
-                Button("加载") { Task { await onLoad() } }
+                Button(loc("加载")) { Task { await onLoad() } }
                     .controlSize(.small)
             }
             Button(role: .destructive) {
@@ -60,7 +60,7 @@ private struct LocalModelRow: View {
                     .font(.headline)
                     .textSelection(.enabled)
                 HStack(spacing: 12) {
-                    Label("本地 · \(info.backend)", systemImage: "internaldrive")
+                    Label(loc("本地 · %@", info.backend), systemImage: "internaldrive")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if info.contextLength > 0 {
@@ -72,14 +72,14 @@ private struct LocalModelRow: View {
             }
             Spacer()
             if info.loaded {
-                Label("已加载", systemImage: "checkmark.circle.fill")
+                Label(loc("已加载"), systemImage: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.green)
-                Button("卸载") { Task { await onUnload() } }
+                Button(loc("卸载")) { Task { await onUnload() } }
                     .controlSize(.small)
                     .disabled(isBusy)
             } else {
-                Button("加载") { Task { await onLoad() } }
+                Button(loc("加载")) { Task { await onLoad() } }
                     .controlSize(.small)
                     .disabled(isBusy)
             }
@@ -122,14 +122,14 @@ struct ModelManagementView: View {
                     )
                 }
                 if localModels.isEmpty {
-                    Text("暂无本地模型。可在 Core 配置文件 config.toml 的 [[models]] 中注册 MLX / GGUF 模型。")
+                    Text(loc("暂无本地模型。可在 Core 配置文件 config.toml 的 [[models]] 中注册 MLX / GGUF 模型。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Label("本地模型（MLX / GGUF）", systemImage: "internaldrive")
+                Label(loc("本地模型（MLX / GGUF）"), systemImage: "internaldrive")
             } footer: {
-                Text("本地模型在配置文件中注册，此处仅支持加载与卸载。")
+                Text(loc("本地模型在配置文件中注册，此处仅支持加载与卸载。"))
                     .font(.caption2)
             }
 
@@ -144,30 +144,30 @@ struct ModelManagementView: View {
                     )
                 }
                 if remoteModels.isEmpty {
-                    Text("暂无远程模型，点击下方按钮添加。")
+                    Text(loc("暂无远程模型，点击下方按钮添加。"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             } header: {
                 HStack {
-                    Label("远程模型（OpenAI 兼容后端）", systemImage: "cloud")
+                    Label(loc("远程模型（OpenAI 兼容后端）"), systemImage: "cloud")
                     Spacer()
                     Button {
                         showAddSheet = true
                     } label: {
-                        Label("添加远程模型", systemImage: "plus.circle.fill")
+                        Label(loc("添加远程模型"), systemImage: "plus.circle.fill")
                     }
                     .disabled(backends.isEmpty)
-                    .help(backends.isEmpty ? "请先在「AI 后端」中添加并配置后端" : "添加远程模型")
+                    .help(backends.isEmpty ? "请先在「AI 后端」中添加并配置后端" : loc("添加远程模型"))
                 }
             } footer: {
                 if backends.isEmpty {
-                    Text("添加远程模型前，请先在 设置 → AI 后端 中完成后端配置。")
+                    Text(loc("添加远程模型前，请先在 设置 → AI 后端 中完成后端配置。"))
                         .font(.caption2)
                 }
             }
         }
-        .navigationTitle("模型管理")
+        .navigationTitle(loc("模型管理"))
         .sheet(isPresented: $showAddSheet) {
             AddRemoteModelSheet(backends: backends) { newModels in
                 Task { await addRemoteBatch(newModels) }
@@ -175,7 +175,7 @@ struct ModelManagementView: View {
         }
         .task { await loadData() }
         .alert("出错了", isPresented: $showError) {
-            Button("好", role: .cancel) {}
+            Button(loc("好"), role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
         }
@@ -357,7 +357,7 @@ private struct AddRemoteModelSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("目标后端") {
+                Section(loc("目标后端")) {
                     Picker("后端", selection: $backendID) {
                         ForEach(backends) { b in
                             Text(b.name).tag(b.id)
@@ -366,7 +366,7 @@ private struct AddRemoteModelSheet: View {
                     .disabled(backends.isEmpty)
                 }
 
-                Section("添加方式") {
+                Section(loc("添加方式")) {
                     Picker("方式", selection: $mode) {
                         ForEach(SourceMode.allCases) { m in
                             Text(m.rawValue).tag(m)
@@ -397,10 +397,10 @@ private struct AddRemoteModelSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("添加远程模型")
+            .navigationTitle(loc("添加远程模型"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(loc("取消")) { dismiss() }
                 }
             }
             .onAppear {
@@ -435,7 +435,7 @@ private struct AddRemoteModelSheet: View {
                 .disabled(isFetching || backendID.isEmpty)
 
                 if hasFetched {
-                    Text("共 \(remoteList.count) 个可用模型")
+                    Text(loc("共 %d 个可用模型", remoteList.count))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -451,7 +451,7 @@ private struct AddRemoteModelSheet: View {
             }
 
             if hasFetched && !remoteList.isEmpty {
-                TextField("筛选…", text: $filterText)
+                TextField(loc("筛选…"), text: $filterText)
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
 
@@ -469,12 +469,12 @@ private struct AddRemoteModelSheet: View {
                     .onTapGesture { toggleSelect(rm.id) }
                 }
             } else if hasFetched && remoteList.isEmpty {
-                Text("后端未返回任何模型，请检查后端配置是否正确。")
+                Text(loc("后端未返回任何模型，请检查后端配置是否正确。"))
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
         } header: {
-            Text("从后端获取可用模型")
+            Text(loc("从后端获取可用模型"))
         }
     }
 
@@ -489,16 +489,16 @@ private struct AddRemoteModelSheet: View {
 
             if !manualIDs.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("将添加以下 \(manualIDs.count) 个模型：")
+                    Text(loc("将添加以下 %d 个模型：", manualIDs.count))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     FlowChips(items: manualIDs)
                 }
             }
         } header: {
-            Text("手动输入模型 ID")
+            Text(loc("手动输入模型 ID"))
         } footer: {
-            Text("支持英文逗号、空格或换行分隔，可一次输入多个。ID 需与后端实际提供的模型名一致。")
+            Text(loc("支持英文逗号、空格或换行分隔，可一次输入多个。ID 需与后端实际提供的模型名一致。"))
                 .font(.caption2)
         }
     }

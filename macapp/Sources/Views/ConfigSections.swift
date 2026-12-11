@@ -236,108 +236,28 @@ struct AISourceConfigSection: View {
 
             switch profile.aiSource {
             case .local:
-                Label(loc("使用本地 Core；模型下载功能即将开放"), systemImage: "internaldrive")
+                Label(loc("使用本地 Core；本地模型放好后在「模型」页加载，也可以从服务商导入远程模型"), systemImage: "internaldrive")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .remote:
                 VStack(alignment: .leading, spacing: 10) {
-                    // 提供商：预置模板，选完自动填端点，也可以完全自己写
-                    HStack(spacing: 8) {
-                        Text(loc("提供商"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 64, alignment: .leading)
-                        Picker("", selection: providerBinding) {
-                            Text(loc("自定义")).tag(ProviderPresets.customID)
-                            Divider()
-                            ForEach(ProviderPresets.all) { preset in
-                                Text(preset.name).tag(preset.id)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                    }
+                    // 与设置里的「AI 后端」共用同一块界面：提供商、端点、密钥、
+                    // 模型列表。用户在引导里怎么填，进设置里就是同一套。
+                    ProviderConfigFields(
+                        providerID: Bindable(profile).remoteProviderID,
+                        baseURL: Bindable(profile).remoteEndpoint,
+                        apiKey: Bindable(profile).remoteToken,
+                        modelID: Bindable(profile).remoteModelID,
+                        extraHeaders: .constant([:])
+                    )
 
-                    TextField(loc("API 端点"), text: Bindable(profile).remoteEndpoint)
-                        .textFieldStyle(.roundedBorder)
-
-                    SecureField(loc("API 密钥"), text: Bindable(profile).remoteToken)
-                        .textFieldStyle(.roundedBorder)
                     Text(loc("密钥只保存在本机钥匙串，不会上传。"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    if remoteModels.isEmpty {
-                        TextField(loc("模型 ID"), text: Bindable(profile).remoteModelID)
-                            .textFieldStyle(.roundedBorder)
-                    } else {
-                        HStack(spacing: 8) {
-                            Text(loc("模型"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 64, alignment: .leading)
-                            Picker("", selection: Bindable(profile).remoteModelID) {
-                                ForEach(remoteModels, id: \.self) { id in
-                                    Text(id).tag(id)
-                                }
-                                Divider()
-                                Text(loc("自定义")).tag("")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        if profile.remoteModelID.isEmpty {
-                            TextField(loc("模型 ID"), text: Bindable(profile).remoteModelID)
-                                .textFieldStyle(.roundedBorder)
-                        }
-                    }
-
-                    HStack(spacing: 10) {
-                        Button {
-                            Task { await fetchModels() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isFetchingModels {
-                                    ProgressView().controlSize(.small)
-                                }
-                                Text(isFetchingModels ? loc("正在获取模型…") : loc("获取模型列表"))
-                            }
-                        }
-                        .disabled(isFetchingModels || profile.remoteEndpoint.isEmpty)
-
-                        if let modelFetchHint {
-                            Text(modelFetchHint)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let modelFetchError {
-                            Text(modelFetchError)
-                                .font(.caption2)
-                                .foregroundStyle(.red)
-                                .lineLimit(2)
-                        }
-                    }
-
-                    if let preset = currentPreset {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc("常见模型：%@", preset.modelHint))
-                            if let note = preset.note {
-                                Text(note)
-                            }
-                        }
+                    Text(loc("配好之后这里就是默认的远程 AI。想再加别的服务商，去设置 › AI 后端。"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        if let url = URL(string: "https://xijian.wiki.skyc8266.uk") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    } label: {
-                        Label(loc("查看帮助文档"), systemImage: "questionmark.circle")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
                 }
         }
     }
