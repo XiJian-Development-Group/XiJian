@@ -14,6 +14,12 @@ Each entry carries:
 * ``decay_score``: 0.0–1.0, dynamic for ``short`` entries
 * ``access_count`` / ``last_access_at``: bumped on every successful recall
 * ``source``: ``dialogue`` / ``manual`` / ``world_event`` / ``derived``
+* ``visibility``: ``"private"`` / ``"shared"`` / ``"user"`` — 可见性三档
+  (设计 §3.4)，缺省 ``shared``；``private`` 只在该角色自己的读取路径里可见
+* ``deleted_at``: soft-delete marker.  Entries carrying it are hidden from
+  every read path except ``list_all(include_deleted=True)``, and
+  :func:`purge_expired_deletions` removes them once the 7-day undo window
+  (:data:`SOFT_DELETE_RETENTION_SECONDS`) has elapsed.
 * ``source_ref_id``: optional link back to the originating conversation /
   event
 * ``tags``: JSON array
@@ -89,10 +95,73 @@ DEFAULT_SHORT_TERM_IMPORTANCE_MIN = 0.3
 #: Per-character default for ``long_term_importance_min`` (per spec: 0.6).
 DEFAULT_LONG_TERM_IMPORTANCE_MIN = 0.6
 
+#: 软删除条目的保留时长（秒）。用户删除后条目只写 ``deleted_at``，在回收站里
+#: 保留 7 天可恢复，之后由清理作业永久移除。
+#: How long a soft-deleted entry survives its 7-day undo window.
+SOFT_DELETE_RETENTION_SECONDS = 7 * 24 * 3600
+
+#: 清理作业的最小扫描间隔（秒）。挂在 ``create`` / ``record_dialogue`` /
+#: ``list_all`` 的入口上顺带跑，不新起线程。
+#: Minimum interval between opportunistic cleanup passes, in seconds.
+_PURGE_MIN_INTERVAL_SECONDS = 60
+
+#: 可见性三档（设计 §3.4）：``private`` 仅角色自己可见、``shared`` 同世界角色
+#: 可见、``user`` 面向用户的事件记忆。
+#: Visibility tiers — private (character only), shared, user-facing events.
+VISIBILITY_VALUES = ("private", "shared", "user")
+
+#: 缺省可见性。老条目没有这个键，按它处理，行为与 v2 之前一致。
+#: Default visibility; legacy records without the key behave as ``shared``.
+DEFAULT_VISIBILITY = "shared"
+
+
+class MemoryValidationError(ValueError):
+    """Invalid memory payload — carries a stable code / param for the route layer.
+
+    记忆负载校验失败。携带稳定的 ``code`` / ``param``，路由层据此转成
+    ``ApiError``，错误码对客户端保持稳定。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "invalid_memory",
+        param: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.param = param
+
 
 # ---------------------------------------------------------------------------
 # Helpers — coercion from old payload shapes
 # ---------------------------------------------------------------------------
+
+
+def _coerce_visibility(raw: Any) -> str:
+    """Normalise ``visibility`` to one of ``private`` / ``shared`` / ``user``.
+
+    将 ``visibility`` 归一为三档之一。缺省、``None`` 或空串落到
+    :data:`DEFAULT_VISIBILITY`（``shared``，与老条目行为一致）；其它取值抛
+    :class:`MemoryValidationError`，由路由转成 400。
+
+    不接受任意字符串：可见性决定一条记忆会不会被别的角色看到，静默兜底等于
+    把写错的可见性悄悄放宽成 shared。
+    """
+    if raw is None:
+        return DEFAULT_VISIBILITY
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if not key:
+            return DEFAULT_VISIBILITY
+        if key in VISIBILITY_VALUES:
+            return key
+    raise MemoryValidationError(
+        "`visibility` must be one of: private / shared / user",
+        code="invalid_visibility",
+        param="visibility",
+    )
 
 
 def _coerce_importance(raw: Any, *, default: float = 0.5) -> float:
@@ -209,11 +278,13 @@ def _new_entry(payload: dict) -> dict:
         entry_type = "long" if importance_f >= DEFAULT_LONG_TERM_IMPORTANCE_MIN else "short"
 
     source = payload.get("source") or legacy_attributes.get("category") or "manual"
+    visibility = _coerce_visibility(payload.get("visibility"))
 
     record = {
         "id": gen_memory_id(),
         "object": "memory.entry",
         "character_id": payload.get("character_id"),
+        "visibility": visibility,
         "type": entry_type,
         "content": payload.get("content", ""),
         "importance": importance_f,
@@ -256,11 +327,92 @@ def _new_entry(payload: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Soft-delete cleanup (设计 §3.8)
+# ---------------------------------------------------------------------------
+
+#: 模块级清理节流状态。用 ``time.monotonic()`` 计时，系统时钟回拨不会让清理
+#: 停摆；``None`` 表示本次进程还没扫过。
+#: Throttle state for the opportunistic cleanup pass.
+_purge_lock = threading.Lock()
+_last_purge_at: float | None = None
+
+
+def purge_expired_deletions(now: int | None = None) -> int:
+    """Permanently remove entries whose soft-delete window has elapsed.
+
+    永久移除软删除保留期已过的条目，返回删除条数。
+
+    ``deleted_at`` 早于 ``now - SOFT_DELETE_RETENTION_SECONDS`` 的条目被移出
+    存储；时间戳正好落在边界上的保留（用 ``<`` 而不是 ``<=``，7 天整仍可恢复）。
+    非数字的坏 ``deleted_at`` 跳过并留给人工处理，一条坏数据不该让整轮清理作废。
+
+    未删除的条目完全不碰：这条路径只处理 ``deleted_at`` 非空的记录。
+    """
+    ts = int(now if now is not None else now_ts())
+    cutoff = ts - SOFT_DELETE_RETENTION_SECONDS
+    expired: list[str] = []
+    for key, entry in list(state.memory.items()):
+        deleted_at = entry.get("deleted_at")
+        if not deleted_at:
+            continue
+        try:
+            deleted_ts = int(deleted_at)
+        except (TypeError, ValueError):
+            _LOGGER.warning(
+                "memory entry %s has a non-numeric deleted_at %r; skipping purge",
+                key,
+                deleted_at,
+            )
+            continue
+        if deleted_ts < cutoff:
+            expired.append(key)
+    for key in expired:
+        state.memory.pop(key, None)
+    if expired:
+        _LOGGER.info(
+            "purged %d soft-deleted memory entries (retention %ds)",
+            len(expired),
+            SOFT_DELETE_RETENTION_SECONDS,
+        )
+    return len(expired)
+
+
+def _maybe_purge(now: int | None = None) -> int:
+    """Run :func:`purge_expired_deletions` at most once every 60 seconds.
+
+    以 60 秒为最小间隔顺带跑一次清理，返回本轮删除的条数。
+
+    之所以节流而不是每次都扫：清理挂在 ``create`` / ``record_dialogue`` /
+    ``list_all`` 的入口上，全量扫描跟着每次读写跑会把延迟摊到每个请求上。
+    不新起线程 —— 后台线程的生命周期没人管，测试里还会在断言之后偷偷改状态。
+    """
+    global _last_purge_at
+    clock = time.monotonic()
+    with _purge_lock:
+        if (
+            _last_purge_at is not None
+            and clock - _last_purge_at < _PURGE_MIN_INTERVAL_SECONDS
+        ):
+            return 0
+        _last_purge_at = clock
+    return purge_expired_deletions(now=now)
+
+
+# ---------------------------------------------------------------------------
 # Public CRUD
 # ---------------------------------------------------------------------------
 
 
 def create(payload: dict) -> dict:
+    """Create a memory entry and return the stored record.
+
+    创建一条记忆条目并返回落库后的记录。
+
+    入口顺带跑一次清理（节流到 60 秒一次），这样长期在线的进程不需要额外的
+    调度器也能把过期软删条目收掉。``visibility`` 非法时抛
+    :class:`MemoryValidationError`，不落任何数据。
+    """
+    _maybe_purge()
     record = _new_entry(payload)
     state.memory[record["id"]] = record
     _notify_modified(record.get("character_id"))
@@ -288,8 +440,37 @@ def list_all(
     tags: list[str] | None = None,
     importance: str | None = None,
     type: str | None = None,  # noqa: A002 — match SQL column name
+    include_deleted: bool = False,
+    include_private: bool = False,
 ) -> list[dict]:
+    """List memory entries, hiding soft-deleted and foreign-private records.
+
+    列出记忆条目；默认隐藏软删除的条目与不属于该角色的可见性为 ``private``
+    的条目。
+
+    Parameters
+    ----------
+    include_deleted:
+        ``True`` 时把 ``deleted_at`` 非空的条目也返回（回收站视图）。默认
+        ``False`` —— 软删除的条目不该出现在任何普通列表里。
+    include_private:
+        ``True`` 时不做可见性过滤。默认 ``False``，此时 ``visibility ==
+        "private"`` 的条目只在 ``character_id`` 明确匹配时出现：private 的
+        语义是「仅角色自己」，旁人或全局列表不该看到。
+
+    入口顺带跑一次清理（节流到 60 秒一次），过期的软删条目在这里被真正收掉。
+    """
+    _maybe_purge()
     items = list(state.memory.values())
+    if not include_deleted:
+        items = [it for it in items if not it.get("deleted_at")]
+    if not include_private:
+        items = [
+            it
+            for it in items
+            if it.get("visibility") != "private"
+            or (character_id is not None and it.get("character_id") == character_id)
+        ]
     if character_id:
         items = [it for it in items if it.get("character_id") == character_id]
     if tags:
@@ -337,7 +518,12 @@ def update(entry_id: str, patch: dict) -> dict | None:
         record["decay_score"] = _coerce_decay_score(patch["decay_score"])
     if "type" in patch and patch["type"] in {"long", "short"}:
         record["type"] = patch["type"]
+    if "visibility" in patch:
+        record["visibility"] = _coerce_visibility(patch["visibility"])
     record["updated_at"] = now_ts()
+    # DictDB 的读返回缓存里同一个 dict，但只有 __setitem__ 会写进 SQLite；
+    # 显式写回，PATCH 的结果在进程重启后仍然在。
+    state.memory[entry_id] = record
     _notify_modified(record.get("character_id"))
     return record
 
@@ -345,22 +531,29 @@ def update(entry_id: str, patch: dict) -> dict | None:
 def delete(entry_id: str) -> bool:
     """Soft-delete a memory entry by setting ``deleted_at``.
 
+    通过写入 ``deleted_at`` 软删除一条记忆，返回条目是否存在。
+
     Returns ``True`` if the entry existed and was marked as deleted,
     ``False`` if it was not found.  Soft-deleted entries are retained
-    in the store for 7 days (configurable via
-    :data:`SOFT_DELETE_RETENTION_SECONDS`) before the cleanup job
-    removes them permanently.
+    in the store for :data:`SOFT_DELETE_RETENTION_SECONDS` (7 days)
+    before :func:`purge_expired_deletions` removes them permanently,
+    so the recycle bin can still restore them inside the undo window.
 
     Hard ``pop`` is avoided so that A1.1 backup/restore can still
-    reference soft-deleted entries during a 7-day undo window.
-    未找到。
+    reference soft-deleted entries during the 7-day undo window.
 
+    这里刻意不做 ``pop``：7 天撤销窗口内 A1.1 的备份/恢复还要能引用这些条目。
+    软删除的条目从此不再进入任何普通读取路径（``list_all`` / ``search`` /
+    ``recall_search`` / ``load_context`` / ``consolidate``），只有显式的
+    ``include_deleted=True`` 能看到。
     """
     record = state.memory.get(entry_id)
     if record is None:
         return False
     record["deleted_at"] = now_ts()
     record["updated_at"] = now_ts()
+    # 写回落盘：DictDB 的缓存 dict 改了不等于 SQLite 里有。
+    state.memory[entry_id] = record
     _notify_modified(record.get("character_id"))
     return True
 
@@ -376,6 +569,10 @@ def search(
 
     New callers should prefer :func:`recall_search`, which applies the
     importance / decay ranking defined in the A1.2 spec.
+
+    旧关键词搜索，按匹配分排序。软删除（``deleted_at`` 非空）与已归档的条目
+    一律跳过；可见性过滤不在这里做（这个入口按 ``character_id`` 收窄，调用方
+    自己决定是谁在搜），``recall_search`` / ``load_context`` 才做 private 过滤。
     """
     q = (query or "").lower()
     items = list(state.memory.values())
@@ -384,7 +581,7 @@ def search(
 
     hits: list[dict] = []
     for it in items:
-        if it.get("archived"):
+        if it.get("archived") or it.get("deleted_at"):
             continue
         content = (it.get("content") or "").lower()
         if not content:
@@ -573,6 +770,9 @@ def apply_decay_and_promote(
     for entry in state.memory.values():
         if character_id and entry.get("character_id") != character_id:
             continue
+        # 软删除的条目不参与衰减结算，也不能被晋升回长期记忆 —— 用户已经删了它。
+        if entry.get("deleted_at"):
+            continue
         if (entry.get("type") or "short") != "short":
             continue
         live_decay = compute_decay_score(entry, now=now, rate=rate)
@@ -618,6 +818,10 @@ def recall_search(
     ``live_decay_score`` is :func:`compute_decay_score` evaluated at
     ``now`` (i.e. transient — we don't mutate the stored score here).
 
+    Filtering / 过滤: 已归档、已软删除（``deleted_at`` 非空）以及不属于
+    ``character_id`` 的 ``private`` 条目不参与打分。``character_id`` 为
+    ``None`` 时视为「不知道是谁在回忆」，private 条目一律排除。
+
     Side effect: when ``bump_access`` is True (default), the top
     ``top_k`` hits get their ``access_count`` incremented and
     ``last_access_at`` updated to ``now``.  This makes the recall
@@ -629,8 +833,21 @@ def recall_search(
     items = list(state.memory.values())
     if character_id:
         items = [it for it in items if it.get("character_id") == character_id]
-    # 归档的记忆不再参与召回（整合时被判定为重复或淡掉的那部分）
-    items = [it for it in items if not it.get("archived")]
+    # 归档、软删除的记忆都不再参与召回：归档是整合判定的「重复或已淡掉」，
+    # 软删除是用户的明确删除（7 天撤销窗口内仍留在库里，但读不到）。
+    items = [
+        it
+        for it in items
+        if not it.get("archived") and not it.get("deleted_at")
+    ]
+    # private 记忆只有角色本人在召回时能看到。调用方没给 character_id 时
+    # 等于「不知道是谁在回忆」，private 一律排除。
+    items = [
+        it
+        for it in items
+        if it.get("visibility") != "private"
+        or (character_id is not None and it.get("character_id") == character_id)
+    ]
 
     # Query embedding — best-effort, never blocks the keyword path.
     query_embedding: list[float] | None = None
@@ -693,30 +910,38 @@ def consolidate(character_id: str | None = None, *, now: int | None = None) -> d
 
     结算强度时同时把 ``last_access_at`` 拨到 ``now``：只降 ``decay_score``
     而不动时钟，下次计算会拿新基准再衰减一遍，等于同一段时间算了两次。
+
+    软删除（``deleted_at`` 非空）的条目直接不进入本轮：不合并、不结算、不归档，
+    更不会被重新晋升回长期记忆。用户删掉的东西不该被整理流程复活。
+
+    合并只在同一可见性档内进行 —— 一条 private 的 NPC 经历不该把同内容的
+    shared 条目挤成 ``archived``。
     """
     ts = now if now is not None else now_ts()
     stats = {"scanned": 0, "merged": 0, "promoted": 0, "archived": 0}
     items = [
         entry for entry in state.memory.values()
-        if character_id is None or entry.get("character_id") == character_id
+        if (character_id is None or entry.get("character_id") == character_id)
+        and not entry.get("deleted_at")
     ]
     stats["scanned"] = len(items)
 
     # 1) 合并重复：同一角色下内容一致的多条，只留信息量最大的那条
-    keepers: dict[str, dict] = {}
+    keepers: dict[tuple[str, str], dict] = {}
     for entry in sorted(items, key=lambda e: (float(e.get("importance") or 0),
                                               e.get("created_at") or 0)):
         key = _normalise_content(entry.get("content"))
         if not key:
             continue
-        keeper = keepers.get(key)
+        merge_key = (key, entry.get("visibility") or DEFAULT_VISIBILITY)
+        keeper = keepers.get(merge_key)
         if keeper is None:
-            keepers[key] = entry
+            keepers[merge_key] = entry
             continue
         keeper["archived"] = True
         keeper["archived_reason"] = "duplicate"
         stats["merged"] += 1
-        keepers[key] = entry
+        keepers[merge_key] = entry
         entry.pop("archived", None)
 
     # 2) 逐条结算：够格转长期，太弱又不要紧的归档
@@ -793,8 +1018,12 @@ def record_dialogue(
     source=dialogue)".  The content stores a compact exchange summary
     so the character can recall *what was talked about* later.
 
+    对话是记忆写入最频繁的入口，顺带在这里跑一次清理（节流到 60 秒一次），
+    过期的软删条目不需要等下一次列表请求才被收掉。
+
     Returns the created entry.
     """
+    _maybe_purge()
     user_snip = (user_text or "").strip()[:200]
     assistant_snip = (assistant_text or "").strip()[:200]
     content = f"[对话] 用户: {user_snip or '（空）'} | 助手: {assistant_snip or '（空）'}"
@@ -923,9 +1152,14 @@ def install_overload_handler() -> dict:
 
 
 def reset_for_testing() -> None:
-    """Allow re-registration of the overload handler between tests."""
-    global _INSTALLED
+    """Allow re-registration of the overload handler between tests.
+
+    测试之间允许重新注册过载处理器，并清掉清理节流状态，让下一条用例的
+    入口清理真正执行一次。
+    """
+    global _INSTALLED, _last_purge_at
     _INSTALLED = False
+    _last_purge_at = None
 
 
 # ---------------------------------------------------------------------------
@@ -1130,6 +1364,12 @@ def load_context(
         ``empty``
             ``True`` when no character_id was supplied or no entries
             matched the configured filters.
+
+    Visibility and soft-delete / 可见性与软删除
+        两个池子都只收 ``character_id`` 明确匹配的条目，所以 ``visibility ==
+        "private"`` 的记忆天然只属于角色本人；``deleted_at`` 非空的条目与
+        ``archived`` 一样整条跳过 —— 软删除之后下一轮对话不会再想起它。
+
     确定性。
 
     """
@@ -1162,6 +1402,7 @@ def load_context(
         for entry in state.memory.values()
         if (entry.get("character_id") == character_id
             and not entry.get("archived")
+            and not entry.get("deleted_at")
             and (entry.get("type") or "short") == "long"
             and float(entry.get("importance", 0.0) or 0.0)
             >= float(cfg["long_term_importance_min"]))
@@ -1183,6 +1424,9 @@ def load_context(
         if entry.get("character_id") != character_id:
             continue
         if entry.get("archived"):
+            continue
+        # 软删除的条目不进上下文：删了就下一轮对话不该再想起来。
+        if entry.get("deleted_at"):
             continue
         if (entry.get("type") or "short") != "short":
             continue
@@ -1282,6 +1526,11 @@ __all__ = [
     "DEFAULT_SHORT_TERM_DECAY_RATE",
     "DEFAULT_SHORT_TERM_IMPORTANCE_MIN",
     "DEFAULT_LONG_TERM_IMPORTANCE_MIN",
+    "SOFT_DELETE_RETENTION_SECONDS",
+    "DEFAULT_VISIBILITY",
+    "VISIBILITY_VALUES",
+    "MemoryValidationError",
+    "purge_expired_deletions",
     "compute_decay_score",
     "should_promote_to_long",
     "promote_to_long",
