@@ -17,7 +17,7 @@ cd "${HERE}"
 VERSION="$(python3 - <<'PY'
 import re, pathlib
 text = pathlib.Path("../core/xijian_api/_version.py").read_text(encoding="utf-8")
-match = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+match = re.search(r"CORE_VERSION\s*=\s*'v?([^']+)'", text)
 print(match.group(1) if match else "0.0.0")
 PY
 )"
@@ -40,6 +40,8 @@ fi
 cp -R "${CORE_SRC}/xijian-api/." "${PAYLOAD}/core/"
 # WebUI 不在冻结产物里，单独带上。
 cp -R "${ROOT}/webui" "${PAYLOAD}/core/webui"
+# 版本文件：安装器的 status 读它，避免运行 payload 里的二进制污染签名。
+printf '%s\n' "${VERSION}" > "${PAYLOAD}/core/VERSION"
 
 echo "==> Agent"
 if [[ ! -d "${ROOT}/agent/dist/隙间 Agent.app" ]]; then

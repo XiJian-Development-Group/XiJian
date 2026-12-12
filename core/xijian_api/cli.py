@@ -168,7 +168,10 @@ def dispatch(argv: list[str]) -> int:
     if command in {"start", "stop", "restart"}:
         return cmd_launchd(command)
     if command == "version":
-        print(f"xijian {API_VERSION}")
+        # 打印构建版本，不是 API 协议版本（协议版本另见 /v1 的 api_version）。
+        from xijian_api._version import CORE_VERSION
+
+        print(f"xijian {CORE_VERSION}")
         return 0
     if command == "serve":
         from xijian_api.app import main as serve_main

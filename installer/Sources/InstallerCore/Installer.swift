@@ -279,9 +279,12 @@ public final class Installer {
     }
 
     func payloadVersion() -> String? {
-        let result = Shell.run(payload.appendingPathComponent("core/xijian-api").path, ["version"])
-        guard result.status == 0 else { return nil }
-        return result.output.split(separator: " ").last.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // 读构建时写下的版本文件：运行 payload 里的二进制会在 payload 里写日志，
+        // 破坏安装器的签名封条。
+        let url = payload.appendingPathComponent("core/VERSION")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
     }
 
     func corePortFromDiscovery() -> Int? {
