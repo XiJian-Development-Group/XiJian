@@ -2918,6 +2918,477 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Character'
+  /xijian/characters/{character_id}/asset-cache:
+    delete:
+      tags:
+      - xijian.character
+      operationId: clear_character_asset_cache
+      summary: 清空角色资产缓存
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 已清空，返回删除条数
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: integer
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - xijian.character
+      operationId: list_character_asset_cache
+      summary: 列出角色资产缓存
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 资产缓存列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CharacterAssetCacheEntry'
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_asset_cache_entry
+      summary: 按 asset_key 写入或覆盖一条缓存
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterAssetCacheEntry'
+      responses:
+        '201':
+          description: 已写入
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterAssetCacheEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/asset-cache/{asset_key}:
+    delete:
+      tags:
+      - xijian.character
+      operationId: delete_character_asset_cache_entry
+      summary: 删除一条缓存资产
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: asset_key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_asset_cache_entry
+      summary: 读取一条缓存资产
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: asset_key
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 缓存资产
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterAssetCacheEntry'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - xijian.character
+      operationId: put_character_asset_cache_entry
+      summary: 写入或覆盖一条缓存资产
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: asset_key
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterAssetCacheEntry'
+      responses:
+        '200':
+          description: 已写入
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterAssetCacheEntry'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/dialogue-style:
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_dialogue_style
+      summary: 读取对话风格档案（未配置时返回空档案）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 风格档案
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogueStyleProfile'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags:
+      - xijian.character
+      operationId: put_character_dialogue_style
+      summary: 创建或更新对话风格档案
+      description: enabled=true 时要求已 review 样例数达到 min_samples，否则 400 insufficient_samples。
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                style_doc:
+                  type: string
+                  maxLength: 20000
+                forbidden_words:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    maxLength: 64
+                catchphrases:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    maxLength: 64
+                min_samples:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                  default: 8
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogueStyleProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/dialogue-style/generate:
+    post:
+      tags:
+      - xijian.character
+      operationId: generate_character_dialogue_samples
+      summary: 按人设生成对话样例（全部 reviewed=false）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model:
+                  type: string
+                  description: 生成用的模型 ID，缺省走默认后端
+      responses:
+        '200':
+          description: 生成的样例列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DialogueStyleSample'
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 同角色已有一轮生成在跑（generation_in_progress）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAIError'
+        '503':
+          description: 生成后端不可用（generation_unavailable）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAIError'
+  /xijian/characters/{character_id}/dialogue-style/samples:
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_dialogue_sample
+      summary: 追加一条对话样例
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - user
+              - assistant
+              properties:
+                user:
+                  type: string
+                  maxLength: 8000
+                assistant:
+                  type: string
+                  maxLength: 8000
+                scene:
+                  type: string
+                  maxLength: 40
+                  default: 日常
+                reviewed:
+                  type: boolean
+                  default: false
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogueStyleSample'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/dialogue-style/samples/{sample_id}:
+    delete:
+      tags:
+      - xijian.character
+      operationId: delete_character_dialogue_sample
+      summary: 删除一条对话样例（受 review 门禁约束）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: sample_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.character
+      operationId: patch_character_dialogue_sample
+      summary: 修改一条对话样例（取消 review 受门禁约束）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: sample_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user:
+                  type: string
+                assistant:
+                  type: string
+                scene:
+                  type: string
+                reviewed:
+                  type: boolean
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DialogueStyleSample'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/handwritings:
+    get:
+      tags:
+      - xijian.character
+      operationId: list_character_handwritings
+      summary: 列出角色笔迹
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 笔迹列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CharacterHandwriting'
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_handwriting
+      summary: 创建笔迹记录（status 只允许 disabled）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterHandwriting'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterHandwriting'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/handwritings/{handwriting_id}:
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_handwriting
+      summary: 读取一条笔迹记录
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: handwriting_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 笔迹记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterHandwriting'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.character
+      operationId: patch_character_handwriting
+      summary: 修改笔迹记录（status 仍只允许 disabled）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: handwriting_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                style_ref:
+                  type: string
+                sample_path:
+                  type: string
+                  nullable: true
+                generated_path:
+                  type: string
+                  nullable: true
+                status:
+                  type: string
+                  enum:
+                  - disabled
+                tags:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterHandwriting'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /xijian/characters/{character_id}/interact:
     post:
       tags:
@@ -2973,6 +3444,402 @@ paths:
             application/json:
               schema:
                 type: object
+  /xijian/characters/{character_id}/models:
+    get:
+      tags:
+      - xijian.character
+      operationId: list_character_models
+      summary: 列出角色模型
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 模型列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CharacterModel'
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_model
+      summary: 创建角色模型（rig_meta 结构校验）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterModel'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterModel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/models/{model_id}:
+    delete:
+      tags:
+      - xijian.character
+      operationId: delete_character_model
+      summary: 删除角色模型
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_model
+      summary: 读取角色模型
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 模型记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterModel'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.character
+      operationId: patch_character_model
+      summary: 修改角色模型
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterModel'
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterModel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/models/{model_id}/activate:
+    post:
+      tags:
+      - xijian.character
+      operationId: activate_character_model
+      summary: 激活模型（清掉同角色其它激活项）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 模型记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterModel'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/models/{model_id}/expressions:
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_model_expressions
+      summary: 业务情绪到模型表情的映射检查
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 映射结果（含 unmapped）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  character_id:
+                    type: string
+                  model_id:
+                    type: string
+                  business_emotions:
+                    type: array
+                    items:
+                      type: string
+                  expression_map:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  resolved:
+                    type: object
+                    additionalProperties:
+                      type: string
+                      nullable: true
+                  sources:
+                    type: object
+                    additionalProperties:
+                      type: string
+                      nullable: true
+                  unmapped:
+                    type: array
+                    items:
+                      type: string
+                  vrm_expressions:
+                    type: array
+                    items:
+                      type: string
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/models/{model_id}/probe:
+    get:
+      tags:
+      - xijian.character
+      operationId: probe_character_model_file
+      summary: 探测模型文件是否存在
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: model_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 文件探测结果（remote / exists / size / extension）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  character_id:
+                    type: string
+                  model_id:
+                    type: string
+                  file_path:
+                    type: string
+                  remote:
+                    type: boolean
+                  exists:
+                    type: boolean
+                    nullable: true
+                  size:
+                    type: integer
+                    nullable: true
+                  extension:
+                    type: string
+                    nullable: true
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/motions:
+    get:
+      tags:
+      - xijian.character
+      operationId: list_character_motions
+      summary: 列出角色动作
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 动作列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CharacterMotion'
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_motion
+      summary: 创建角色动作（format / duration_ms / trigger_tags / priority / loop 校验）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterMotion'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterMotion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/motions/select:
+    post:
+      tags:
+      - xijian.character
+      operationId: select_character_motion
+      summary: 为舞台或行为绑定挑选动作记录（无匹配返回 data=null）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emotion:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                behavior:
+                  type: string
+      responses:
+        '200':
+          description: 选中动作或 null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: character.motion
+                  data:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/motions/{motion_id}:
+    delete:
+      tags:
+      - xijian.character
+      operationId: delete_character_motion
+      summary: 删除角色动作
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: motion_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_motion
+      summary: 读取角色动作
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: motion_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 动作记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterMotion'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.character
+      operationId: patch_character_motion
+      summary: 修改角色动作
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: motion_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterMotion'
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterMotion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /xijian/characters/{character_id}/state:
     get:
       tags:
@@ -3305,6 +4172,129 @@ paths:
               schema:
                 $ref: '#/components/schemas/OAIError'
       x-dev-only: true
+  /xijian/characters/{character_id}/styles:
+    get:
+      tags:
+      - xijian.character
+      operationId: list_character_styles
+      summary: 列出角色风格
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 风格列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CharacterStyle'
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_style
+      summary: 创建角色风格
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterStyle'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterStyle'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/styles/{style_id}:
+    delete:
+      tags:
+      - xijian.character
+      operationId: delete_character_style
+      summary: 删除角色风格
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: style_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_style
+      summary: 读取角色风格
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: style_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 风格记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterStyle'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.character
+      operationId: patch_character_style
+      summary: 修改角色风格
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: style_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                art_style_ref:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterStyle'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /xijian/characters/{character_id}/unload:
     post:
       tags:
@@ -3320,6 +4310,142 @@ paths:
             application/json:
               schema:
                 type: object
+  /xijian/characters/{character_id}/voices:
+    get:
+      tags:
+      - xijian.character
+      operationId: list_character_voices
+      summary: 列出角色声音
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200':
+          description: 声音列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CharacterVoice'
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags:
+      - xijian.character
+      operationId: create_character_voice
+      summary: 创建角色声音（is_default 清同角色其它默认）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CharacterVoice'
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterVoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/characters/{character_id}/voices/{voice_id}:
+    delete:
+      tags:
+      - xijian.character
+      operationId: delete_character_voice
+      summary: 删除角色声音
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: voice_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - xijian.character
+      operationId: get_character_voice
+      summary: 读取角色声音
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: voice_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 声音记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterVoice'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.character
+      operationId: patch_character_voice
+      summary: 修改角色声音（engine / voice_ref_path / params_json / is_default）
+      parameters:
+      - $ref: '#/components/parameters/CharacterId'
+      - name: voice_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                profile_ref:
+                  type: string
+                voice_ref_path:
+                  type: string
+                  nullable: true
+                engine:
+                  type: string
+                params_json:
+                  nullable: true
+                is_default:
+                  type: boolean
+                tags:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CharacterVoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /xijian/currencies:
     get:
       tags:
@@ -6759,6 +7885,46 @@ paths:
           application/json:
             schema:
               type: object
+              properties:
+                max_long_term:
+                  type: integer
+                  default: 200
+                long_term_importance_min:
+                  type: number
+                  default: 0.6
+                max_short_term:
+                  type: integer
+                  default: 50
+                short_term_decay_rate:
+                  type: number
+                  default: 0.05
+                short_term_importance_min:
+                  type: number
+                  default: 0.3
+                max_context_tokens:
+                  type: integer
+                  default: 8000
+                reserve_tokens_for_reply:
+                  type: integer
+                  default: 2000
+                force_recall_on_history:
+                  type: integer
+                  enum:
+                  - 0
+                  - 1
+                  default: 1
+                auto_consolidate:
+                  type: integer
+                  enum:
+                  - 0
+                  - 1
+                  default: 1
+                dedup_semantic_threshold:
+                  type: number
+                  default: 0.92
+                importance_boost_on_citation:
+                  type: number
+                  default: 0.1
               additionalProperties: true
       responses:
         '200':
@@ -6829,6 +7995,36 @@ paths:
         required: false
         schema:
           type: string
+      - name: tag
+        in: query
+        required: false
+        style: form
+        explode: true
+        schema:
+          type: array
+          items:
+            type: string
+        description: 可重复的标签过滤
+      - name: include_deleted
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+          - 'true'
+          - 'yes'
+        description: 为真时连同软删条目一起返回
+      - name: include_private
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+          - 'true'
+          - 'yes'
+        description: 为真时连 visibility=private 的条目前返回
       responses:
         '200':
           description: Success / 成功
@@ -6943,7 +8139,7 @@ paths:
       tags:
       - xijian.memory
       operationId: updateMemoryEntry
-      summary: 修改记忆条目（仅 content/importance/tags 可改）
+      summary: 修改记忆条目（content / importance / tags / visibility 可改）
       parameters:
       - $ref: '#/components/parameters/EntryId'
       requestBody:
@@ -6959,6 +8155,12 @@ paths:
                   type: number
                   minimum: 0
                   maximum: 1
+                visibility:
+                  type: string
+                  enum:
+                  - private
+                  - shared
+                  - user
                 tags:
                   type: array
                   items:
@@ -10015,6 +11217,42 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
   /xijian/sessions:
+    get:
+      tags:
+      - xijian.session
+      operationId: list_sessions
+      summary: 列出会话（可按角色 / 世界过滤）
+      parameters:
+      - name: character_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: world_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Order'
+      - $ref: '#/components/parameters/After'
+      - $ref: '#/components/parameters/Before'
+      responses:
+        '200':
+          description: 会话列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+                additionalProperties: true
     post:
       tags:
       - xijian.session
@@ -10053,6 +11291,63 @@ paths:
           content:
             application/json:
               schema: *id074
+  /xijian/sessions/import:
+    post:
+      tags:
+      - xijian.session
+      operationId: import_sessions
+      summary: 一次性导入本地缓存会话（最多 500 条）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - sessions
+              properties:
+                sessions:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    properties:
+                      title:
+                        type: string
+                      character_id:
+                        type: string
+                        nullable: true
+                      world_id:
+                        type: string
+                        nullable: true
+                      created_at:
+                        type: integer
+                      messages:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SessionMessage'
+      responses:
+        '201':
+          description: 导入结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  object:
+                    type: string
+                    example: list
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+                  count:
+                    type: integer
+                  skipped:
+                    type: integer
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /xijian/sessions/{session_id}:
     delete:
       tags:
@@ -10064,6 +11359,55 @@ paths:
       responses:
         '204':
           $ref: '#/components/responses/NoContent'
+    get:
+      tags:
+      - xijian.session
+      operationId: get_session
+      summary: 读取会话（含消息）
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: 会话记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - xijian.session
+      operationId: patch_session
+      summary: 改标题或换角色 / 世界
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                character_id:
+                  type: string
+                  nullable: true
+                world_id:
+                  type: string
+                  nullable: true
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /xijian/sessions/{session_id}/messages:
     get:
       tags:
@@ -10136,6 +11480,41 @@ paths:
                   created_at:
                     type: integer
                 additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/sessions/{session_id}/export:
+    get:
+      tags:
+      - xijian.session
+      operationId: export_session
+      summary: 导出会话为 Markdown
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Markdown 附件（text/markdown）
+          content:
+            text/markdown:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/sessions/{session_id}/messages/{message_id}:
+    delete:
+      tags:
+      - xijian.session
+      operationId: delete_session_message
+      summary: 删除会话中的一条消息
+      parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          $ref: '#/components/responses/NoContent'
         '404':
           $ref: '#/components/responses/NotFound'
   /xijian/settings:
@@ -11217,12 +12596,73 @@ paths:
           $ref: '#/components/responses/NotFound'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /xijian/worlds/{world_id}/director:
+    get:
+      tags:
+      - xijian.world
+      operationId: get_world_director
+      summary: 世界导演调度状态与最近 20 轮决策
+      description: history 读自世界审计日志（world_audit_log，action=director），不是进程内缓存。
+      parameters:
+      - $ref: '#/components/parameters/WorldId'
+      responses:
+        '200':
+          description: 导演状态
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scheduler:
+                    type: object
+                    properties:
+                      running:
+                        type: boolean
+                      interval_s:
+                        type: number
+                      enabled_by_env:
+                        type: boolean
+                    additionalProperties: true
+                  interval_hint_s:
+                    type: number
+                    example: 300
+                  weather_values:
+                    type: array
+                    items:
+                      type: string
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /xijian/worlds/{world_id}/director/run:
+    post:
+      tags:
+      - xijian.world
+      operationId: run_world_director
+      summary: 手动跑一轮世界导演
+      parameters:
+      - $ref: '#/components/parameters/WorldId'
+      responses:
+        '201':
+          description: 本轮决策条目
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
   /xijian/worlds/{world_id}/environment:
     get:
       tags:
       - xijian.world
       operationId: get_environment
       summary: Get environment
+      description: 返回 weather / time_of_day / light_level / ambient_audio / env_meta / day / season / time_scale / last_clock_tick_at / paused / clock_fraction_minutes。
       parameters:
       - name: world_id
         in: path
@@ -11236,6 +12676,56 @@ paths:
             application/json:
               schema:
                 type: object
+                properties:
+                  world_id:
+                    type: string
+                  weather:
+                    type: string
+                    enum:
+                    - clear
+                    - cloudy
+                    - overcast
+                    - rain
+                    - storm
+                    - snow
+                    - fog
+                    - windy
+                  time_of_day:
+                    type: integer
+                    minimum: 0
+                    maximum: 1439
+                  light_level:
+                    type: number
+                    minimum: 0
+                    maximum: 1
+                  ambient_audio:
+                    type: string
+                    nullable: true
+                  env_meta:
+                    type: object
+                    additionalProperties: true
+                  day:
+                    type: integer
+                    minimum: 1
+                  season:
+                    type: string
+                    enum:
+                    - spring
+                    - summer
+                    - autumn
+                    - winter
+                  time_scale:
+                    type: number
+                    description: 世界每分钟对应的现实秒数，必须 > 0
+                  last_clock_tick_at:
+                    type: number
+                    nullable: true
+                  paused:
+                    type: boolean
+                  clock_fraction_minutes:
+                    type: number
+                  updated_at:
+                    type: integer
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
@@ -11244,6 +12734,7 @@ paths:
       - xijian.world
       operationId: patch_environment
       summary: Patch environment
+      description: 接受上述字段的子集；weather 的 sunny 归一为 clear，未识别的键合并进 env_meta。非法 weather / day / season / time_scale 返回 400 environment_error 且本次不写入。
       parameters:
       - name: world_id
         in: path
@@ -11256,6 +12747,24 @@ paths:
           application/json:
             schema:
               type: object
+              properties:
+                weather:
+                  type: string
+                time_of_day:
+                  type: integer
+                light_level:
+                  type: number
+                ambient_audio:
+                  type: string
+                  nullable: true
+                day:
+                  type: integer
+                season:
+                  type: string
+                time_scale:
+                  type: number
+                paused:
+                  type: boolean
               additionalProperties: true
       responses:
         '200':
@@ -11265,6 +12774,8 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
   /xijian/worlds/{world_id}/event:
@@ -12724,10 +14235,26 @@ components:
           type: string
         display_name:
           type: string
+        description:
+          type: string
         persona_doc:
           type: string
+        language_style:
+          type: string
+        assigned_world:
+          type: string
+          nullable: true
+          description: 必须指向已存在的世界，否则 400 world_not_found（param=assigned_world）
+        avatar_url:
+          type: string
+          nullable: true
+        current_poi_id:
+          type: string
+          nullable: true
         voice_profile:
           type: string
+        speech_style:
+          $ref: '#/components/schemas/SpeechStyle'
         default_emotion:
           type: string
         tags:
@@ -12737,11 +14264,31 @@ components:
     CharacterUpdate:
       type: object
       properties:
+        name:
+          type: string
         display_name:
+          type: string
+        description:
           type: string
         persona_doc:
           type: string
+        language_style:
+          type: string
+        assigned_world:
+          type: string
+          nullable: true
+          description: 指向不存在的世界时 400 world_not_found（param=assigned_world）
+        avatar_url:
+          type: string
+          nullable: true
+        current_poi_id:
+          type: string
+          nullable: true
         voice_profile:
+          type: string
+        speech_style:
+          $ref: '#/components/schemas/SpeechStyle'
+        default_emotion:
           type: string
         tags:
           type: array
@@ -12759,22 +14306,60 @@ components:
           type: string
         display_name:
           type: string
+        description:
+          type: string
         persona_doc:
           type: string
+        language_style:
+          type: string
+        assigned_world:
+          type: string
+          nullable: true
+        avatar_url:
+          type: string
+          nullable: true
+        current_poi_id:
+          type: string
+          nullable: true
         voice_profile:
           type: string
+        speech_style:
+          $ref: '#/components/schemas/SpeechStyle'
         default_emotion:
           type: string
         tags:
           type: array
           items:
             type: string
+        loaded:
+          type: boolean
         created_at:
           type: integer
         updated_at:
           type: integer
         is_archived:
           type: boolean
+    SpeechStyle:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        allow_praise_opener:
+          type: boolean
+        banned_phrases:
+          type: array
+          items:
+            type: string
+        quirks:
+          type: array
+          items:
+            type: string
+        sentence_style:
+          type: string
+          enum:
+          - short
+          - long
+          - mixed
     CharacterList:
       type: object
       properties:
@@ -12924,6 +14509,14 @@ components:
           type: string
         content:
           type: string
+        visibility:
+          type: string
+          enum:
+          - private
+          - shared
+          - user
+          default: shared
+          description: 缺省与老条目按 shared 处理；非法值 400 invalid_visibility
         attributes:
           type: object
           properties:
@@ -12953,6 +14546,12 @@ components:
           type: string
         character_id:
           type: string
+        visibility:
+          type: string
+          enum:
+          - private
+          - shared
+          - user
         type:
           type: string
           enum:
@@ -13080,11 +14679,24 @@ components:
       properties:
         id:
           type: string
+        object:
+          type: string
+          example: session
+        title:
+          type: string
         character_id:
           type: string
+          nullable: true
         world_id:
           type: string
+          nullable: true
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionMessage'
         created_at:
+          type: integer
+        updated_at:
           type: integer
     Settings:
       type: object
@@ -13396,6 +15008,300 @@ components:
         min_ram_gb:
           type: number
           description: 最小内存需求（GB）
+    CharacterModel:
+      type: object
+      properties:
+        id:
+          type: string
+        character_id:
+          type: string
+        object:
+          type: string
+          example: character.model
+        name:
+          type: string
+        model_url:
+          type: string
+        format:
+          type: string
+          enum:
+          - vrm
+          - fbx
+          - glb
+          - sprite
+        kind:
+          type: string
+          enum:
+          - vrm
+          - fbx
+          - glb
+          - sprite
+        file_path:
+          type: string
+        texture_paths:
+          type: array
+          items:
+            type: string
+        rig_meta:
+          type: object
+          nullable: true
+          properties:
+            expression_map:
+              type: object
+              additionalProperties:
+                type: string
+            bone_map:
+              type: object
+              additionalProperties:
+                type: string
+            blendshape_names:
+              type: array
+              items:
+                type: string
+        version:
+          type: integer
+        is_active:
+          type: integer
+          enum:
+          - 0
+          - 1
+        tags:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+    CharacterMotion:
+      type: object
+      properties:
+        id:
+          type: string
+        character_id:
+          type: string
+        object:
+          type: string
+          example: character.motion
+        name:
+          type: string
+        animation_ref:
+          type: string
+        format:
+          type: string
+          enum:
+          - vrma
+          - glb
+          - fbx
+          - bvh
+          nullable: true
+        duration_ms:
+          type: integer
+          minimum: 0
+        trigger_tags:
+          type: array
+          items:
+            type: string
+        priority:
+          type: integer
+        loop:
+          type: boolean
+        tags:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+    CharacterVoice:
+      type: object
+      properties:
+        id:
+          type: string
+        character_id:
+          type: string
+        object:
+          type: string
+          example: character.voice
+        name:
+          type: string
+        profile_ref:
+          type: string
+        voice_ref_path:
+          type: string
+        engine:
+          type: string
+        params_json:
+          description: 引擎参数，接受对象、JSON 字符串或 null
+          nullable: true
+        is_default:
+          type: integer
+          enum:
+          - 0
+          - 1
+        tags:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+    CharacterHandwriting:
+      type: object
+      properties:
+        id:
+          type: string
+        character_id:
+          type: string
+        object:
+          type: string
+          example: character.handwriting
+        name:
+          type: string
+        style_ref:
+          type: string
+        sample_path:
+          type: string
+        generated_path:
+          type: string
+        status:
+          type: string
+          enum:
+          - disabled
+        tags:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+    CharacterStyle:
+      type: object
+      properties:
+        id:
+          type: string
+        character_id:
+          type: string
+        object:
+          type: string
+          example: character.style
+        name:
+          type: string
+        art_style_ref:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+    CharacterAssetCacheEntry:
+      type: object
+      description: POST 时必须带 asset_key；PUT 用路径里的 asset_key，body 可不带。
+      properties:
+        character_id:
+          type: string
+        asset_key:
+          type: string
+        object:
+          type: string
+          example: character.asset_cache
+        asset_kind:
+          type: string
+        asset_ref:
+          type: string
+        data:
+          description: 资产内容或引用，与 asset_ref 互为别名
+        mime_type:
+          type: string
+        size_bytes:
+          type: integer
+          nullable: true
+        hit_count:
+          type: integer
+        last_hit_at:
+          type: integer
+          nullable: true
+        cached_at:
+          type: integer
+    DialogueStyleSample:
+      type: object
+      properties:
+        id:
+          type: string
+        user:
+          type: string
+          maxLength: 8000
+        assistant:
+          type: string
+          maxLength: 8000
+        scene:
+          type: string
+          maxLength: 40
+          default: 日常
+        reviewed:
+          type: boolean
+          default: false
+        created_at:
+          type: integer
+    DialogueStyleProfile:
+      type: object
+      properties:
+        character_id:
+          type: string
+        style_doc:
+          type: string
+          maxLength: 20000
+        forbidden_words:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        catchphrases:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+        samples:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/DialogueStyleSample'
+        min_samples:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 8
+        enabled:
+          type: boolean
+        updated_at:
+          type: integer
+    SessionMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          example: session.message
+        session_id:
+          type: string
+        role:
+          type: string
+          default: user
+        content:
+          type: string
+        xijian:
+          type: object
+          description: 界面附加信息（表情 / 动作 / 模型等），原样保存
+          additionalProperties: true
+        created_at:
+          type: integer
   examples:
     characterProactiveMessage:
       summary: 角色主动消息

@@ -644,6 +644,19 @@ multipart/form-data：`file`（必填）、`purpose`（必填：`assistants` / `
 
 ### 3.1 角色（Character）
 
+角色主记录除 `name` / `display_name` / `persona_doc` / `voice_profile` / `default_emotion` / `tags` 外，v2 起还带以下字段：
+
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `description` | string | 一句话简介，`null` 与空串归一为 `""` |
+| `language_style` | string | 语言风格描述，归一为 `""` |
+| `assigned_world` | string \| null | 绑定的世界 ID，`null` 表示未绑定 |
+| `avatar_url` | string \| null | 头像地址 |
+| `current_poi_id` | string \| null | 当前所在地点 ID |
+| `speech_style` | object | 语感层：`enabled` / `allow_praise_opener` / `banned_phrases` / `quirks` / `sentence_style`（`short` / `long` / `mixed`） |
+
+`POST` 与 `PATCH` 都接受上述字段。`assigned_world` 指向不存在的世界时返回 400，`code=world_not_found`、`param=assigned_world`，记录保持原样。
+
 #### `POST /v1/xijian/characters`
 
 创建角色（管理员/创作者使用，普通用户走资源邮件提交）。
@@ -697,6 +710,357 @@ multipart/form-data：`file`（必填）、`purpose`（必填：`assistants` / `
 #### `POST /v1/xijian/characters/{character_id}/state`
 
 更新角色状态（受保护模块约束）。
+
+#### 角色资源通用约定
+
+`/v1/xijian/characters/{character_id}/...` 下的资源端点共用这些形状：
+
+- 列表返回 `{"object": "list", "data": [...]}`。
+- 角色不存在返回 404，`code=character_not_found`。
+- 单条资源不存在返回 404，`code` 按资源类型：`model_not_found` / `motion_not_found` / `voice_not_found` / `handwriting_not_found` / `style_not_found` / `asset_not_found` / `sample_not_found`。
+- 删除成功返回 204，无 body。
+
+#### 3D 模型
+
+##### `GET /v1/xijian/characters/{character_id}/models`
+
+列出角色的全部模型记录（`object=character.model`）。
+
+##### `POST /v1/xijian/characters/{character_id}/models`
+
+```json
+{
+  "name": "Yuki 默认模型",
+  "kind": "vrm",
+  "file_path": "characters/char_yuki/yuki.vrm",
+  "texture_paths": ["characters/char_yuki/tex_a.png"],
+  "rig_meta": {
+    "expression_map": {"happy": "joy", "sad": "sorrow"},
+    "bone_map": {"hips": "J_Bip_C_Hips"},
+    "blendshape_names": ["Blink", "A"]
+  },
+  "version": 1,
+  "is_active": true,
+  "tags": ["default"]
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| ---- | ---- | ---- | ---- |
+| `name` | string | 否 | 缺省 `Unnamed Model` |
+| `kind` | string | 否 | `vrm` / `fbx` / `glb` / `sprite`；缺省取 `format`，再缺省 `glb` |
+| `file_path` | string | 否 | 缺省取 `model_url` |
+| `model_url` | string | 否 | 旧字段，与 `format` 一起继续接受 |
+| `texture_paths` | array[string] | 否 | 贴图路径 |
+| `rig_meta` | object \| null | 否 | 见下方校验规则 |
+| `version` | integer | 否 | 缺省 1 |
+| `is_active` | boolean | 否 | 为真时清掉同角色其它模型的激活标志 |
+| `tags` | array[string] | 否 | |
+
+`is_active` 在记录里以整数 0/1 存储，读取时按原样返回。
+
+`rig_meta` 校验：`expression_map` / `bone_map` 必须是字符串到字符串的对象，`blendshape_names` 必须是字符串数组；其它形状返回 400，`code=invalid_rig_meta`，`param` 为出错的字段（`rig_meta` / `expression_map` / `bone_map` / `blendshape_names`）。
+
+**响应 201**：模型记录。
+
+**错误码**：
+
+| 状态码 | code | 说明 |
+| ------ | ---- | ---- |
+| 400 | `invalid_model_kind` | `kind` 不在允许集合 |
+| 400 | `invalid_rig_meta` | `rig_meta` 结构不合法 |
+| 404 | `character_not_found` | 角色不存在 |
+
+##### `GET/PATCH/DELETE /v1/xijian/characters/{character_id}/models/{model_id}`
+
+`GET` 返回模型记录；`PATCH` 白名单为 `name` / `model_url` / `format` / `tags` / `kind` / `file_path` / `texture_paths` / `version` / `rig_meta` / `is_active`，校验同创建，被拒的补丁不改动记录；`DELETE` 返回 204。
+
+##### `POST /v1/xijian/characters/{character_id}/models/{model_id}/activate`
+
+把该模型标为激活（`is_active=1`），同时清掉同角色其它模型的激活标志。响应 200 返回模型记录。
+
+##### `GET /v1/xijian/characters/{character_id}/models/{model_id}/probe`
+
+探测 `file_path` 是否在磁盘上。相对路径按 `storage.base_dir` 解析。
+
+**响应 200**：
+
+```json
+{
+  "character_id": "char_yuki",
+  "model_id": "char_ab12cd34",
+  "file_path": "characters/char_yuki/yuki.vrm",
+  "remote": false,
+  "exists": true,
+  "size": 12345678,
+  "extension": ".vrm"
+}
+```
+
+`http(s)` 开头的地址 `remote=true`、`exists=null`（无法本地 stat）；文件不存在时 `exists=false`、`size=null`。
+
+##### `GET /v1/xijian/characters/{character_id}/models/{model_id}/expressions`
+
+把业务情绪解析成模型表情名。先查 `rig_meta.expression_map`，缺项时按同名直连 VRM 标准表情，仍没有的列入 `unmapped`。
+
+**响应 200**：
+
+```json
+{
+  "character_id": "char_yuki",
+  "model_id": "char_ab12cd34",
+  "business_emotions": ["neutral", "happy", "sad", "angry", "shy", "excited", "tired"],
+  "expression_map": {"happy": "joy"},
+  "resolved": {
+    "neutral": "neutral", "happy": "joy", "sad": "sad", "angry": "angry",
+    "shy": null, "excited": null, "tired": null
+  },
+  "sources": {"neutral": "same_name", "happy": "rig_meta", "sad": "same_name"},
+  "unmapped": ["shy", "excited", "tired"],
+  "vrm_expressions": ["aa", "angry", "blink", "happy"]
+}
+```
+
+#### 动作
+
+##### `GET/POST /v1/xijian/characters/{character_id}/motions`
+
+```json
+{
+  "name": "开心招手",
+  "animation_ref": "characters/char_yuki/wave.vrma",
+  "format": "vrma",
+  "duration_ms": 2400,
+  "trigger_tags": ["emotion:happy", "gesture:greeting"],
+  "priority": 10,
+  "loop": false,
+  "tags": ["greeting"]
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| ---- | ---- | ---- | ---- |
+| `name` | string | 否 | 缺省 `Unnamed Motion` |
+| `animation_ref` | string | 否 | 动画文件地址 |
+| `format` | string | 否 | `vrma` / `glb` / `fbx` / `bvh`；省略时从 `animation_ref` 扩展名推断 |
+| `duration_ms` | integer | 否 | 非负整数，缺省 0 |
+| `trigger_tags` | array[string] | 否 | 非空字符串，如 `emotion:happy` / `gesture:greeting` |
+| `priority` | integer | 否 | 缺省 0 |
+| `loop` | boolean | 否 | 缺省 `false` |
+| `tags` | array[string] | 否 | |
+
+**错误码**：
+
+| 状态码 | code | 说明 |
+| ------ | ---- | ---- |
+| 400 | `invalid_motion_format` | `format` 不在允许集合 |
+| 400 | `invalid_duration_ms` | `duration_ms` 不是 ≥ 0 的整数 |
+| 400 | `invalid_trigger_tags` | `trigger_tags` 不是非空字符串数组 |
+| 400 | `invalid_priority` | `priority` 不是整数 |
+| 400 | `invalid_loop` | `loop` 不是布尔 |
+| 404 | `character_not_found` | 角色不存在 |
+
+##### `GET/PATCH/DELETE /v1/xijian/characters/{character_id}/motions/{motion_id}`
+
+`PATCH` 白名单与创建一致，逐字段校验后才写入；被拒的补丁不改动记录。
+
+##### `POST /v1/xijian/characters/{character_id}/motions/select`
+
+为舞台或状态行为绑定挑选一条动作记录。
+
+```json
+{"emotion": "happy", "tags": ["greeting"], "behavior": "wave"}
+```
+
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `emotion` | string | 转成 `emotion:<x>` 参与 `trigger_tags` 匹配 |
+| `tags` | array[string] | 原样匹配；无前缀时同时匹配 `gesture:<x>` |
+| `behavior` | string | 先按动作 `name` 直接匹配，再匹配 `behavior:<x>` |
+
+解析顺序：`behavior` 与动作名相同者直接胜出；否则在 `trigger_tags` 相交的动作里按 `priority` 降序、同级 `loop` 优先；再否则兜底 `idle` 动作。
+
+**响应 200**：`{"object": "character.motion", "data": {...}}`；没有可解析的动作时 `data=null`，调用方只改表情。
+
+**错误码**：400 `invalid_emotion` / `invalid_behavior` / `invalid_tags`；404 `character_not_found`。
+
+#### 声音
+
+##### `GET/POST /v1/xijian/characters/{character_id}/voices`
+
+```json
+{
+  "name": "默认声音",
+  "engine": "tts_engine_v1",
+  "voice_ref_path": "voices/yuki_warm.wav",
+  "params_json": {"speed": 1.0, "pitch": 0},
+  "is_default": true,
+  "tags": ["warm"]
+}
+```
+
+`profile_ref` 是 `voice_ref_path` 的旧名，两者互为别名；只给其中一个时另一个跟着写。`params_json` 接受对象、JSON 字符串或 `null`。
+
+##### `GET/PATCH/DELETE /v1/xijian/characters/{character_id}/voices/{voice_id}`
+
+`PATCH` 白名单为 `name` / `profile_ref` / `voice_ref_path` / `tags` / `engine` / `params_json` / `is_default`。`is_default=true` 会把同角色其它语音的默认标志清零。`engine` 必须是非空字符串，`is_default` 必须是布尔。
+
+**错误码**：400 `invalid_engine` / `invalid_params_json` / `invalid_is_default`；404 `voice_not_found`。
+
+#### 笔迹
+
+##### `GET/POST /v1/xijian/characters/{character_id}/handwritings`
+
+```json
+{
+  "name": "手写体 A",
+  "style_ref": "styles/hand_a",
+  "sample_path": "handwriting/sample.png",
+  "generated_path": "handwriting/generated.png",
+  "status": "disabled",
+  "tags": ["soft"]
+}
+```
+
+本版本 `status` 只允许 `disabled`，其它值返回 400，`code=handwriting_disabled`、`param=status`。
+
+##### `GET/PATCH /v1/xijian/characters/{character_id}/handwritings/{handwriting_id}`
+
+`PATCH` 可写 `name` / `style_ref` / `tags` / `sample_path` / `generated_path` / `status`（同上限制）。路径字段传 `null` 归一为空串。
+
+**错误码**：400 `handwriting_disabled`；404 `handwriting_not_found`。
+
+#### 风格
+
+##### `GET/POST /v1/xijian/characters/{character_id}/styles`
+
+```json
+{"name": "赛璐璐", "art_style_ref": "styles/cel", "tags": ["anime"]}
+```
+
+`name` 缺省 `Unnamed Style`。
+
+##### `GET/PATCH/DELETE /v1/xijian/characters/{character_id}/styles/{style_id}`
+
+`PATCH` 白名单为 `name` / `art_style_ref` / `tags`；`DELETE` 返回 204。
+
+**错误码**：404 `style_not_found`。
+
+#### 资产缓存
+
+##### `GET/POST /v1/xijian/characters/{character_id}/asset-cache`
+
+`GET` 返回 `{"object": "list", "data": [...]}`。
+
+`POST` 按请求体里的 `asset_key` 写入或覆盖一条缓存：
+
+```json
+{
+  "asset_key": "pose_idle",
+  "asset_kind": "pose_image",
+  "asset_ref": "cache/pose_idle.png",
+  "mime_type": "image/png",
+  "size_bytes": 51200
+}
+```
+
+`asset_key` 缺失或为空返回 400，`code=missing_asset_key`、`param=asset_key`。`asset_kind` 兼容旧键 `kind`，`asset_ref` 与 `data` 互为别名。同键刷新时 `hit_count` / `last_hit_at` 保留。
+
+##### `GET/PUT/DELETE /v1/xijian/characters/{character_id}/asset-cache/{asset_key}`
+
+`GET` 取单条；`PUT` 用路径里的 `asset_key` 写入或覆盖，响应 200；`DELETE` 返回 204。
+
+##### `DELETE /v1/xijian/characters/{character_id}/asset-cache`
+
+清空该角色的全部缓存，响应 `{"deleted": 3}`。
+
+**错误码**：400 `missing_asset_key`；404 `asset_not_found`。
+
+#### 对话风格（§5.4）
+
+档案形状：
+
+```json
+{
+  "character_id": "char_yuki",
+  "style_doc": "说话温和，句子偏短，不用书面语。",
+  "forbidden_words": ["作为一个AI"],
+  "catchphrases": ["喵"],
+  "samples": [
+    {
+      "id": "ds_ab12cd34",
+      "user": "在吗",
+      "assistant": "在的，怎么了？",
+      "scene": "日常",
+      "reviewed": true,
+      "created_at": 1718000000
+    }
+  ],
+  "min_samples": 8,
+  "enabled": false,
+  "updated_at": 1718000000
+}
+```
+
+##### `GET /v1/xijian/characters/{character_id}/dialogue-style`
+
+读取档案。未配置过的角色返回空档案（`style_doc=""`、三个列表为空、`min_samples=8`、`enabled=false`），不是 `null`。
+
+##### `PUT /v1/xijian/characters/{character_id}/dialogue-style`
+
+整体更新档案，接受 `style_doc` / `forbidden_words` / `catchphrases` / `min_samples` / `enabled`。样例不在这里写，走下面的 samples 端点。
+
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `style_doc` | string | ≤ 20000 字符，写前去首尾空白 |
+| `forbidden_words` | array[string] | ≤ 100 条，每条 ≤ 64 字符，去重 |
+| `catchphrases` | array[string] | 同上 |
+| `min_samples` | integer | 1..50，缺省 8 |
+| `enabled` | boolean | 启用时要求已 review 样例 ≥ `min_samples` |
+
+**错误码**：400 `invalid_style_doc` / `invalid_forbidden_words` / `invalid_catchphrases` / `invalid_min_samples` / `invalid_enabled` / `insufficient_samples`；404 `character_not_found`。
+
+`insufficient_samples` 是 review 门禁：`enabled=true` 时已 review 的样例不足 `min_samples`，或对启用中的档案取消 review、删除已 review 样例导致数量掉到门槛以下。
+
+##### `POST /v1/xijian/characters/{character_id}/dialogue-style/samples`
+
+```json
+{"user": "在吗", "assistant": "在的，怎么了？", "scene": "日常", "reviewed": false}
+```
+
+`user` / `assistant` 必填，非空且 ≤ 8000 字符；`scene` 缺省 `日常`，≤ 40 字符；`reviewed` 缺省 `false`，生成器产出的样例一律未 review。单档案最多 200 条样例。
+
+**响应 201**：样例记录。
+
+**错误码**：400 `invalid_user` / `invalid_assistant` / `invalid_scene` / `invalid_reviewed` / `too_many_samples`。
+
+##### `PATCH/DELETE /v1/xijian/characters/{character_id}/dialogue-style/samples/{sample_id}`
+
+`PATCH` 可改 `user` / `assistant` / `scene` / `reviewed`。把启用中的档案仍需要的样例改成未 review 返回 400 `insufficient_samples`，记录回滚。`DELETE` 返回 204；删除启用中档案仍依赖的已 review 样例同样返回 `insufficient_samples`。
+
+**错误码**：400 `insufficient_samples`；404 `sample_not_found`（`param=sample_id`）。
+
+##### `POST /v1/xijian/characters/{character_id}/dialogue-style/generate`
+
+按人设生成一批对话样例，全部以 `reviewed=false` 落盘。
+
+```json
+{"model": "stub-model"}
+```
+
+`model` 可省略；给了非字符串返回 400 `invalid_model`。一次向模型要 8 条。
+
+**响应 200**：`{"object": "list", "data": [样例...]}`。
+
+**错误码**：
+
+| 状态码 | code | 说明 |
+| ------ | ---- | ---- |
+| 400 | `persona_doc_empty` | 角色没有 `persona_doc` / `description`，无从生成 |
+| 400 | `generation_failed` | 模型没有返回可解析的样例数组 |
+| 400 | `too_many_samples` | 追加后会超过 200 条 |
+| 409 | `generation_in_progress` | 同角色已有一轮生成在跑 |
+| 503 | `generation_unavailable` | 后端不可用 |
 
 ### 3.2 互动（Interaction）
 
@@ -800,6 +1164,44 @@ multipart/form-data：`file`（必填）、`purpose`（必填：`assistants` / `
 
 注入世界事件（剧情向）。
 
+#### 环境（Environment）
+
+`GET/PATCH /v1/xijian/worlds/{world_id}/environment`
+
+环境记录字段：
+
+| 字段 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `weather` | string | 导演闭集：`clear` / `cloudy` / `overcast` / `rain` / `storm` / `snow` / `fog` / `windy` |
+| `time_of_day` | integer | 0..1439 分钟；写它时 `light_level` 与 `clock_fraction_minutes` 一起重算 |
+| `light_level` | number | 0..1 |
+| `ambient_audio` | string \| null | 环境音路径 |
+| `env_meta` | object | 扩展字典；`PATCH` 里未识别的键会合并进这里 |
+| `day` | integer | ≥ 1；写它时 `season` 跟着换 |
+| `season` | string | `spring` / `summer` / `autumn` / `winter` |
+| `time_scale` | number | > 0，世界每分钟对应的现实秒数 |
+| `last_clock_tick_at` | number \| null | 上次逻辑时钟推进时间 |
+| `paused` | boolean | 暂停世界时钟 |
+| `clock_fraction_minutes` | number | 不足一分钟的累加量 |
+| `updated_at` | integer | |
+
+`PATCH` 接受上表字段的子集。`weather` 的 `sunny` 归一成 `clear`；非法 `weather` / `day` / `season` / `time_scale` 返回 400 `environment_error`，本次不做任何写入。可观察字段（`weather` / `time_of_day` / `light_level` / `day` / `season`）真的变化时向 WS 广播 `world.environment.changed`。
+
+#### 世界导演
+
+`GET /v1/xijian/worlds/{world_id}/director` 返回调度状态与最近 20 轮决策。历史读自世界审计日志（`world_audit_log`，`action=director`），形状不变：
+
+```json
+{
+  "scheduler": {"running": true, "interval_s": 300, "enabled_by_env": true},
+  "interval_hint_s": 300,
+  "weather_values": ["clear", "cloudy", "overcast", "rain", "storm", "snow", "fog", "windy"],
+  "history": []
+}
+```
+
+`POST /v1/xijian/worlds/{world_id}/director/run` 手动跑一轮，201 返回本轮决策条目。
+
 ### 3.4 记忆（Memory）
 
 #### `POST /v1/xijian/memory/entries`
@@ -847,6 +1249,44 @@ multipart/form-data：`file`（必填）、`purpose`（必填：`assistants` / `
 #### `POST /v1/xijian/memory/forget`
 
 触发遗忘（按衰减策略或指定条目）。
+
+#### 条目可见性
+
+条目带 `visibility`：`private` / `shared` / `user`，缺省与老条目一律按 `shared`。非法值返回 400 `invalid_visibility`。
+
+`GET /v1/xijian/memory/entries` 的 query 参数：
+
+| 参数 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| `character_id` | string | 按角色过滤 |
+| `importance` | string | 按重要性档位过滤 |
+| `tag` | string（可重复） | 按标签过滤 |
+| `include_deleted` | boolean | `1` / `true` / `yes` 时连同软删条目一起返回 |
+| `include_private` | boolean | `1` / `true` / `yes` 时连 `visibility=private` 的条目前返回 |
+
+默认不返回软删条目，也不返回 `private` 条目。
+
+#### 记忆配置（按角色）
+
+`GET/PUT/DELETE /v1/xijian/memory/config/{character_id}`
+
+配置字段（右列即缺省值）：
+
+| 字段 | 类型 | 缺省 | 说明 |
+| ---- | ---- | ---- | ---- |
+| `max_long_term` | integer | 200 | 长期记忆上限 |
+| `long_term_importance_min` | number | 0.6 | 长期记忆重要性门槛 |
+| `max_short_term` | integer | 50 | 短期记忆上限 |
+| `short_term_decay_rate` | number | 0.05 | 每小时衰减率 |
+| `short_term_importance_min` | number | 0.3 | 短期记忆重要性门槛 |
+| `max_context_tokens` | integer | 8000 | 上下文预算 |
+| `reserve_tokens_for_reply` | integer | 2000 | 给回复预留的 token |
+| `force_recall_on_history` | integer | 1 | 历史命中时强制召回（0/1） |
+| `auto_consolidate` | integer | 1 | 自动整合开关（0/1） |
+| `dedup_semantic_threshold` | number | 0.92 | 语义去重阈值 |
+| `importance_boost_on_citation` | number | 0.1 | 被引用时的重要性加成 |
+
+`GET` 对没有显式配置的角色返回缺省配置。`PUT` 只收上述字段，值越界会被夹到范围内，类型转换失败回落到缺省值。`DELETE` 删除显式配置：有记录返回 204，没有记录返回缺省配置（幂等）。
 
 ### 3.5 安全模块（Safety）
 
@@ -922,17 +1362,101 @@ multipart/form-data：`file`（必填）、`purpose`（必填：`assistants` / `
 
 ### 3.6 会话与上下文
 
-#### `POST /v1/xijian/sessions`
+会话是服务端会话记录：一条记录持有消息列表、所属角色 / 世界与时间戳。WebUI 把对话历史存在这里，localStorage 只作离线兜底。
 
-创建新会话。
+```json
+{
+  "id": "sess_ab12cd34ef56",
+  "object": "session",
+  "title": "新会话",
+  "character_id": "char_yuki",
+  "world_id": null,
+  "messages": [],
+  "created_at": 1718000000,
+  "updated_at": 1718000000
+}
+```
 
-#### `POST /v1/xijian/sessions/{session_id}/messages`
+#### `GET/POST /v1/xijian/sessions`
 
-追加消息到会话（也可直接走 `/v1/chat/completions`）。
+`POST` 创建会话，body 可带 `title` / `character_id` / `world_id`：`title` 必须是字符串或 `null`（缺省「新会话」），后两者必须是字符串或 `null`。成功 201。
 
-#### `GET /v1/xijian/sessions/{session_id}/messages`
+`GET` 列表，query 支持 `character_id` / `world_id` 过滤，分页形状同 §1.5。
 
-#### `DELETE /v1/xijian/sessions/{session_id}`
+**错误码**：400 `invalid_request_body` / `invalid_title` / `invalid_character_id` / `invalid_world_id`。
+
+#### `GET/PATCH/DELETE /v1/xijian/sessions/{session_id}`
+
+`GET` 返回会话记录（含 `messages`）。`PATCH` 可改 `title`（非空字符串，写前 strip）、`character_id` / `world_id`（字符串或 `null`）；一个可改字段都没给时返回 400 `empty_patch`。`DELETE` 删除会话及其消息，返回 204。
+
+**错误码**：400 `invalid_request_body` / `invalid_title` / `invalid_character_id` / `invalid_world_id` / `empty_patch`；404 `session_not_found`。
+
+#### `POST/GET /v1/xijian/sessions/{session_id}/messages`
+
+`POST` 追加一条消息，body 必须含字符串 `content`；`role` 缺省 `user`；`xijian` 是可选的 JSON 对象，原样保存（表情、动作、模型等界面附加信息放这里）。
+
+```json
+{
+  "role": "assistant",
+  "content": "在的。",
+  "xijian": {"emotion": "happy", "motion_id": "char_ab12cd34", "model_id": "char_ef56ab78"}
+}
+```
+
+成功 201 返回消息记录：
+
+```json
+{
+  "id": "msg_ab12cd34ef56",
+  "object": "session.message",
+  "session_id": "sess_ab12cd34ef56",
+  "role": "assistant",
+  "content": "在的。",
+  "created_at": 1718000000,
+  "xijian": {"emotion": "happy"}
+}
+```
+
+`GET` 返回 `{"object": "list", "data": [...], "has_more": false, "first_id": "...", "last_id": "..."}`。
+
+**错误码**：400 `invalid_request_body` / `missing_content` / `invalid_content` / `invalid_role` / `invalid_xijian`；404 `session_not_found`。
+
+#### `DELETE /v1/xijian/sessions/{session_id}/messages/{message_id}`
+
+删除单条消息，返回 204。**错误码**：404 `session_not_found` / `message_not_found`。
+
+#### `GET /v1/xijian/sessions/{session_id}/export`
+
+导出 Markdown（`text/markdown`，`Content-Disposition: attachment; filename="<session_id>.md"`）。文件头含标题、会话 ID、角色 / 世界、创建时间与消息条数，之后每条消息一节。
+
+**错误码**：404 `session_not_found`。
+
+#### `POST /v1/xijian/sessions/import`
+
+一次性导入本地缓存会话。
+
+```json
+{
+  "sessions": [
+    {
+      "title": "旧会话",
+      "character_id": "char_yuki",
+      "world_id": null,
+      "created_at": 1718000000,
+      "messages": [
+        {"role": "user", "content": "在吗", "created_at": 1718000000},
+        {"role": "assistant", "content": "在的。", "xijian": {"emotion": "happy"}}
+      ]
+    }
+  ]
+}
+```
+
+`messages` 顺序保留，给了 `created_at` 就沿用。单条坏记录（非对象、消息缺字符串 `content`）计入 `skipped`，不中断整次导入。一次最多 500 条会话。
+
+**响应 201**：`{"object": "list", "data": [会话...], "count": 1, "skipped": 0}`。
+
+**错误码**：400 `invalid_request_body` / `invalid_sessions` / `too_many_sessions`。
 
 ### 3.7 设置与偏好
 
@@ -1531,6 +2055,8 @@ Sec-WebSocket-Protocol: xijian.v1, bearer.<token>
 | `character.emotion_changed`     | server→client | 角色情感变化                |
 | `character.action_triggered`    | server→client | 角色动作触发                |
 | `world.event_occurred`          | server→client | 世界事件                    |
+| `world.event.resolved`          | server→client | 世界事件实例已解决          |
+| `world.environment.changed`     | server→client | 世界环境变化（天气 / 时间 / 光照 / 天数 / 季节） |
 | `world.state_changed`           | server→client | 世界状态变化                |
 | `memory.consolidated`           | server→client | 记忆整理完成                |
 | `protection.alert`              | server→client | 保护模块告警                |
