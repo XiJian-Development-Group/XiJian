@@ -82,6 +82,57 @@ image + text description instead of a blank scene.  Scene records can
 be re-generated on demand via :func:`ensure_scene_for_instance` /
 the ``/v1/xijian/generation/scene/<instance_id>/generate`` route.
 
+Character impact (design §4.6 / 主角色受影响)
+============================================
+
+``fire_event`` accepts ``affected_characters`` (parallel to
+``affected_npcs``).  When an event is flagged ``affects_user``, every
+character whose ``assigned_world`` equals the event's world is added
+automatically, so the character the user actually talks to receives
+the world's happenings: one ``visibility="user"`` memory entry
+(``source="world_event"``, ``importance=0.6``, ``source_ref_id`` = the
+event id) plus any ``character_*_delta`` effect delta applied through
+``character_state.apply_patch(reason="world_event")``.
+
+事件影响主角色（设计 §4.6）：``fire_event`` 新增 ``affected_characters``。
+``affects_user`` 为真时自动把 ``assigned_world == world_id`` 的角色加入，
+对每个主角色写一条 ``visibility="user"`` 记忆（``source="world_event"``，
+``importance=0.6``），并按 ``effects`` 里的 ``character_*_delta`` 调
+``character_state.apply_patch(reason="world_event")``。
+
+Scene generation queue (场景生成排队)
+====================================
+
+Scene generation is queued instead of blocking the fire.  The queue
+holds at most :data:`SCENE_QUEUE_CAPACITY` jobs; when it is full the
+lowest-priority job (ties broken by arrival time) degrades to the
+placeholder scene with ``drop_reason`` set, so a fire never waits on
+the generation backend.  :func:`process_scene_queue` drains the queue
+in priority order from the scheduler tick — no extra threads.
+
+场景生成改为排队：队列容量 :data:`SCENE_QUEUE_CAPACITY`，满了之后
+最低优先级的任务直接降级为占位场景（``drop_reason`` 标注），触发
+不会等待生成后端。:func:`process_scene_queue` 在调度 tick 里按优先级
+排空，不起新线程。
+
+Event chains (事件链)
+====================
+
+Event definitions may carry ``chain=[{event_id, delay_seconds}, ...]``.
+Firing schedules each follow-up into an in-memory pending queue whose
+delay is carried by the target event's existing ``cooldown_until``
+field (so the normal trigger path stays blocked until the delay
+elapses).  :func:`process_chain_queue` (also driven by the scheduler
+tick) fires due follow-ups.  A missing / disabled / cross-world target
+is recorded under ``instance["chain_broken"]`` instead of raising, and
+nested chains are capped at :data:`MAX_CHAIN_DEPTH` hops.
+
+事件链：事件定义可带 ``chain``，触发后把后继事件排进待触发队列，
+延迟借由目标事件既有的 ``cooldown_until`` 字段承载（延迟期间普通
+触发路径自然会跳过它）。到期由 :func:`process_chain_queue` 触发；
+目标缺失 / 被禁用 / 跨世界只记进 ``instance["chain_broken"]``，
+不抛异常，链的层级上限是 :data:`MAX_CHAIN_DEPTH`。
+
 Event effects
 =============
 
@@ -89,7 +140,8 @@ Per A4.1 ("事件 → 角色/世界状态写入"), a fired instance's merged
 ``payload.effects`` dict is applied to live state by
 :func:`_apply_event_effects`: ``npc_*`` deltas land on every affected
 NPC's ``state_json``, ``character_*`` deltas land on the target
-character's A3.2 state, and ``world_state`` is merged into the
+character's A3.2 state, ``character_*_delta`` deltas land on every
+``affected_characters`` entry, and ``world_state`` is merged into the
 world's environment.  Unsupported effect keys are logged with a
 warning instead of raising.
 
@@ -188,6 +240,24 @@ _SCENE_GEN_ENV_FLAG = "XIJIAN_SCENE_GENERATION"
 #: payload so the UI can render a "placeholder" badge.
 PLACEHOLDER_SCENE_REF = "placeholder_scene"
 
+#: Scene-generation queue capacity (design §4.6 #2).  Concurrent
+#: requests beyond this degrade the lowest-priority job to the
+#: placeholder instead of blocking the fire.
+#: 场景生成队列容量；超出后最低优先级的任务直接降级为占位场景。
+SCENE_QUEUE_CAPACITY = 4
+
+#: Backlog guard for pending event-chain follow-ups.
+#: 待触发的链式后续事件上限。
+CHAIN_QUEUE_LIMIT = 64
+
+#: Maximum hops a chain may travel; guards self-referential chains.
+#: 事件链最大层级，防止自引用链无限展开。
+MAX_CHAIN_DEPTH = 8
+
+#: Age after which a due chain job is dropped as stale (seconds).
+#: 链式任务过期时间：到期超过这么久仍未触发就丢弃。
+CHAIN_JOB_MAX_AGE_SECONDS = 3600.0
+
 #: Supported comparison operators for ``condition`` triggers.
 _CONDITION_OPS: tuple[str, ...] = (
     "eq",
@@ -221,6 +291,24 @@ _world_cooldowns: dict[str, float] = {}
 
 #: ``{event_id: last_fired_at}`` — per-event cooldown tracker.
 _event_cooldowns: dict[str, float] = {}
+
+#: Pending scene-generation jobs — in-memory coordination only (like
+#: the cooldown trackers).  Entries:
+#: ``{instance_id, event_id, world_id, priority, enqueued_at}``.
+#: 待处理的场景生成任务（仅内存协调）。
+_scene_queue: list[dict] = []
+
+#: Pending event-chain follow-ups — in-memory coordination only.  The
+#: delay is *also* written to the target event's ``cooldown_until`` so
+#: normal triggering stays blocked until the follow-up is due.
+#: Entries: ``{event_id, world_id, fire_at, source_event_id,
+#: source_instance_id, depth}``.
+#: 待触发的链式后续事件（仅内存协调）。
+_chain_queue: list[dict] = []
+
+#: Lock guarding both queues (scheduler thread + request threads).
+#: 保护两个队列（调度线程与请求线程共用）。
+_QUEUE_LOCK = threading.Lock()
 
 #: Background scheduler lifecycle (mirrors A3.2's pattern).
 _SCHED_LOCK = threading.Lock()
@@ -282,6 +370,42 @@ def _validate_trigger(trigger: dict) -> None:
             )
         if "value" not in trigger:
             raise EventError("condition trigger: 'value' is required")
+
+
+def _validate_chain(chain: Any) -> list[dict]:
+    """Validate and normalise an event ``chain`` list.
+
+    Each entry must be an object with a non-empty string ``event_id``
+    and an optional non-negative numeric ``delay_seconds`` (default 0).
+    Validation is shape-only — the target event may be created later,
+    so existence is checked at fire time (a missing target is recorded
+    as a broken chain follow-up, never raised).
+
+    校验并归一化事件链 ``chain``。每一项必须是对象，含非空字符串
+    ``event_id``，``delay_seconds`` 可选且必须是非负数（默认 0）。
+    这里只校验形状：目标事件允许稍后创建，存在性在触发时检查
+    （目标缺失只记成断链，不抛异常）。
+    """
+    if chain is None:
+        return []
+    if not isinstance(chain, (list, tuple)):
+        raise EventError("chain must be a list of {event_id, delay_seconds} objects")
+    normalised: list[dict] = []
+    for index, entry in enumerate(chain):
+        if not isinstance(entry, dict):
+            raise EventError(f"chain[{index}] must be an object")
+        target_id = entry.get("event_id")
+        if not isinstance(target_id, str) or not target_id.strip():
+            raise EventError(f"chain[{index}].event_id must be a non-empty string")
+        delay = entry.get("delay_seconds", 0)
+        if isinstance(delay, bool) or not isinstance(delay, (int, float)):
+            raise EventError(f"chain[{index}].delay_seconds must be a number >= 0")
+        if delay < 0:
+            raise EventError(f"chain[{index}].delay_seconds must be >= 0")
+        normalised.append(
+            {"event_id": target_id.strip(), "delay_seconds": float(delay)}
+        )
+    return normalised
 
 
 def _evaluate_time_trigger(trigger: dict, now: float) -> bool:
@@ -506,11 +630,41 @@ def _broadcast_event_fired(instance: dict) -> None:
                 "needs_scene": instance.get("needs_scene"),
                 "scene_ref_id": instance.get("scene_ref_id"),
                 "affects_user": instance.get("affects_user"),
+                "affected_characters": instance.get("affected_characters") or [],
             },
         )
     except Exception:  # noqa: BLE001
         # WS may be down (tests, no client connected).  Firing must
         # still succeed — the instance is already committed above.
+        return
+
+
+def _broadcast_event_resolved(instance: dict) -> None:
+    """Publish a ``world.event.resolved`` WebSocket notification.
+
+    Best-effort, mirroring :func:`_broadcast_event_fired`: the resolve
+    must succeed even when the WS layer isn't wired.
+    尽力发布 ``world.event.resolved`` 通知；WS 层不可用时静默跳过，
+    实例状态变更本身不受影响。
+    """
+    try:
+        from xijian_api.routes.ws_routes import publish_event
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        publish_event(
+            "world.event.resolved",
+            {
+                "instance_id": instance["id"],
+                "event_id": instance["event_id"],
+                "world_id": instance["world_id"],
+                "fired_at": instance.get("fired_at"),
+                "resolved_at": instance.get("resolved_at"),
+                "affects_user": instance.get("affects_user"),
+                "affected_characters": instance.get("affected_characters") or [],
+            },
+        )
+    except Exception:  # noqa: BLE001
         return
 
 
@@ -532,6 +686,7 @@ def create_event(
     trigger_config: dict,
     scene_ref_id: str | None = None,
     priority: int = 0,
+    chain: list[dict] | None = None,
     is_enabled: bool = True,
     cooldown_until: float | None = None,
     created_at: float | None = None,
@@ -563,6 +718,13 @@ def create_event(
     priority:
         Higher-priority events win ties when multiple triggers fire in
         the same tick and the storm throttle only allows one.
+    chain:
+        Optional list of ``{event_id, delay_seconds}`` follow-ups fired
+        by the scheduler after this event resolves its delay.  See
+        :func:`_validate_chain`.  Missing / disabled targets become
+        broken-chain records on the fired instance instead of raising.
+        可选事件链：``{event_id, delay_seconds}`` 列表，触发后由调度器
+        按延迟触发；目标缺失或被禁用只记为断链，不抛异常。
     is_enabled:
         ``False`` makes the scheduler skip the event without
         deleting it.  Defaults to True.
@@ -589,6 +751,7 @@ def create_event(
         "trigger_config": dict(trigger_config),
         "scene_ref_id": scene_ref_id,
         "priority": int(priority),
+        "chain": _validate_chain(chain),
         "is_enabled": bool(is_enabled),
         "cooldown_until": float(cooldown_until) if cooldown_until is not None else None,
         "created_at": _now_or(created_at),
@@ -638,10 +801,13 @@ def update_event(event_id: str, patch: dict) -> dict | None:
         raise EventError("id and world_id are immutable; create a new event")
     for key, value in patch.items():
         if key in {"name", "description", "scene_ref_id", "priority",
-                   "is_enabled", "cooldown_until", "kind", "trigger_config"}:
+                   "is_enabled", "cooldown_until", "kind", "trigger_config",
+                   "chain"}:
             if key == "trigger_config":
                 _validate_trigger(value)
                 record["trigger_config"] = dict(value)
+            elif key == "chain":
+                record["chain"] = _validate_chain(value)
             elif key == "kind" and value not in _VALID_KINDS:
                 raise EventError(
                     f"kind must be one of {_VALID_KINDS!r}, got {value!r}"
@@ -667,19 +833,84 @@ def delete_event(event_id: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _resolve_affected_characters(
+    world_id: str,
+    affected_characters: list[str] | None,
+    affects_user: bool,
+) -> list[str]:
+    """Build the final affected-character list for a firing.
+
+    Explicit ``affected_characters`` entries come first (deduplicated),
+    then — when ``affects_user`` is true — every character whose
+    ``assigned_world`` equals ``world_id``.  Character records may not
+    carry ``assigned_world`` yet (the write side lands on another work
+    line), in which case they simply don't match.
+
+    组装本次触发的受影响角色列表：先显式传入的 ``affected_characters``
+    （去重），当 ``affects_user`` 为真时再追加所有
+    ``assigned_world == world_id`` 的角色。角色记录可能还没有
+    ``assigned_world`` 字段（写入端在另一条工作线上），没有就自然不匹配。
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(character_id: Any) -> None:
+        if isinstance(character_id, str) and character_id and character_id not in seen:
+            seen.add(character_id)
+            out.append(character_id)
+
+    for character_id in affected_characters or []:
+        _add(character_id)
+    if not affects_user:
+        return out
+    try:
+        from xijian_api.stubs import characters as characters_stub
+
+        for record in characters_stub.list_all():
+            if record.get("assigned_world") == world_id:
+                _add(record.get("id"))
+    except Exception as exc:  # noqa: BLE001 — character lookup must never break firing
+        _LOGGER.warning(
+            "affected-character lookup for world %s failed: %s", world_id, exc
+        )
+    return out
+
+
 def fire_event(
     event_id: str,
     *,
     payload: dict | None = None,
     affected_npcs: list[str] | None = None,
+    affected_characters: list[str] | None = None,
     affects_user: bool = False,
     now: float | None = None,
+    _chain_depth: int = 0,
 ) -> dict | None:
-    """Record a fired instance and return it; ``None`` if event unknown."""
+    """Record a fired instance and return it; ``None`` if event unknown.
+
+    ``affected_characters`` lists the main characters (the ones the
+    user talks to) this firing reaches.  When ``affects_user`` is true,
+    every character bound to the event's world (``assigned_world ==
+    world_id``) is appended automatically — the §4.6 fix for "world
+    events never reach the main character".  ``_chain_depth`` is
+    internal bookkeeping used by the chain scheduler.
+
+    记录一次事件触发并返回实例；事件不存在时返回 ``None``。
+
+    ``affected_characters`` 是本次触发影响的主角色（用户对话的那个）。
+    ``affects_user`` 为真时，绑定在该事件所属世界的角色
+    （``assigned_world == world_id``）会自动加入，这是 §4.6 修复
+    「世界事件从不影响主角色」的那一处。``_chain_depth`` 是链式调度
+    内部用的层级计数。
+    """
     record = state.world_events.get(event_id)
     if record is None:
         return None
     timestamp = _now_or(now)
+    world_id = record["world_id"]
+    resolved_characters = _resolve_affected_characters(
+        world_id, affected_characters, affects_user
+    )
     chosen_payload = _pick_fire_payload(record, timestamp)
     if payload:
         chosen_payload.update(payload)
@@ -687,14 +918,16 @@ def fire_event(
     instance = {
         "id": instance_id,
         "event_id": event_id,
-        "world_id": record["world_id"],
+        "world_id": world_id,
         "fired_at": timestamp,
         "resolved_at": None,
         "payload": chosen_payload,
         "affected_npcs": list(affected_npcs or []),
+        "affected_characters": resolved_characters,
         "affects_user": bool(affects_user),
         "needs_scene": record.get("scene_ref_id") is not None,
         "scene_ref_id": record.get("scene_ref_id"),
+        "chain_depth": int(_chain_depth),
     }
     state.world_event_instances[instance_id] = instance
     _trim_instances()
@@ -725,13 +958,35 @@ def fire_event(
             "source_ref_id": event_id,
             "tags": ["world_event", event_kind, event_id, "user_affected"],
         })
+    # §4.6: each main character gets its own user-visible memory.  The
+    # ``visibility`` key is passed through even though this branch's
+    # memory store may not persist it yet (another work line owns that
+    # field) — the write itself must already happen here.
+    # §4.6：每个主角色各拿一条用户可见记忆。``visibility`` 键照传，
+    # 本分支的 memory 存储可能还不认这个键（另一条工作线负责），
+    # 但写入本身必须在这里发生。
+    for character_id in resolved_characters:
+        memory_stub.create({
+            "character_id": character_id,
+            "type": "short",
+            "content": (
+                f"[世界事件] '{event_name}' ({event_kind}) 于 {timestamp} "
+                f"触发，你受到了影响。"
+            ),
+            "importance": 0.6,
+            "decay_score": 0.8,
+            "source": "world_event",
+            "source_ref_id": event_id,
+            "tags": ["world_event", event_kind, event_id, "character_affected"],
+            "visibility": "user",
+        })
 
-    # A4.1 AC-1/AC-2: events that need a scene get one generated now
-    # (real backend when available, template placeholder otherwise,
-    # never raising — the instance is already committed).
+    # A4.1 AC-1/AC-2 + §4.6 #2: events that need a scene get one queued
+    # now (real backend later, placeholder immediately, never blocking;
+    # the instance is already committed).
     if instance.get("needs_scene"):
         try:
-            _ensure_scene_generated(instance, record)
+            _enqueue_scene_generation(instance, record)
         except Exception as exc:  # noqa: BLE001 — generation must never break firing
             _LOGGER.warning(
                 "scene generation for event %s failed unexpectedly: %s",
@@ -759,6 +1014,18 @@ def fire_event(
             "event effects application for %s failed: %s", event_id, exc
         )
 
+    # §4.6 event chains: queue the follow-ups; a broken chain is
+    # recorded on the instance instead of raising.
+    try:
+        _schedule_chain(instance, record, timestamp)
+    except Exception as exc:  # noqa: BLE001 — chain bookkeeping must not break firing
+        _LOGGER.warning("chain scheduling for event %s failed: %s", event_id, exc)
+
+    # Persist the post-processing fields (scene / chain bookkeeping)
+    # explicitly: DictDB hands back the same dict but only writes on
+    # ``__setitem__``.
+    # 显式落盘：DictDB 读返回同一个 dict，只有 __setitem__ 才写库。
+    state.world_event_instances[instance_id] = instance
     return instance
 
 
@@ -783,11 +1050,24 @@ def list_instances(
 def resolve_instance(
     instance_id: str, *, now: float | None = None
 ) -> dict | None:
-    """Mark a fired instance as resolved; returns the updated record."""
+    """Mark a fired instance as resolved; returns the updated record.
+
+    Idempotent: an already-resolved instance is returned unchanged, and
+    ``world.event.resolved`` is published exactly once per instance.
+    将已触发实例标记为已解决；幂等：已解决过的实例原样返回，
+    ``world.event.resolved`` 每个实例只广播一次。
+    """
     instance = state.world_event_instances.get(instance_id)
     if instance is None:
         return None
+    if instance.get("resolved_at") is not None:
+        return instance
     instance["resolved_at"] = _now_or(now)
+    # Explicit write-back: DictDB returns the same dict but only
+    # persists on __setitem__.
+    # 显式落盘：DictDB 读返回同一个 dict，只有 __setitem__ 才写库。
+    state.world_event_instances[instance_id] = instance
+    _broadcast_event_resolved(instance)
     return instance
 
 
@@ -927,6 +1207,158 @@ def get_instance_scene(instance_id: str) -> dict | None:
     return instance.get("scene")
 
 
+# ---------------------------------------------------------------------------
+# Scene-generation queue (design §4.6 #2)
+# 场景生成排队（设计 §4.6 第 2 条）
+# ---------------------------------------------------------------------------
+
+
+def _scene_job_order(job: dict) -> tuple[int, float]:
+    """Sort key: higher priority first, then earlier arrival.
+
+    排序键：优先级高的在前，同优先级按到达时间早的在前。
+    """
+    return (-int(job.get("priority", 0) or 0), float(job.get("enqueued_at") or 0.0))
+
+
+def _degrade_scene_job(job: dict, reason: str) -> dict | None:
+    """Degrade a queued job's instance to the placeholder scene.
+
+    把队列任务对应的实例降级为占位场景。
+    """
+    instance_id = job.get("instance_id")
+    instance = (
+        state.world_event_instances.get(instance_id)
+        if isinstance(instance_id, str)
+        else None
+    )
+    if instance is None:
+        return None
+    event_id = job.get("event_id")
+    event_record = (
+        state.world_events.get(event_id) if isinstance(event_id, str) else None
+    ) or {}
+    scene = _placeholder_scene(instance, event_record)
+    scene["queued"] = False
+    scene["drop_reason"] = reason
+    instance["scene"] = scene
+    state.world_event_instances[instance["id"]] = instance
+    return scene
+
+
+def _enqueue_scene_generation(instance: dict, event_record: dict) -> dict:
+    """Queue scene generation and attach an immediate placeholder.
+
+    Firing never waits on the generation backend: the instance carries
+    a ``status="placeholder"`` scene right away, marked ``queued`` while
+    it waits.  Jobs beyond :data:`SCENE_QUEUE_CAPACITY` degrade the
+    lowest-priority job (ties broken by arrival) to the placeholder with
+    ``drop_reason="queue_full"`` / ``"queue_evicted"``.
+
+    把场景生成排进队列并立刻挂占位场景：触发不等待生成后端。队列满
+    （容量 :data:`SCENE_QUEUE_CAPACITY`）时最低优先级的任务降级为
+    占位场景，``drop_reason`` 标 ``queue_full`` 或 ``queue_evicted``。
+    """
+    job = {
+        "instance_id": instance["id"],
+        "event_id": instance.get("event_id"),
+        "world_id": instance.get("world_id"),
+        "priority": int(event_record.get("priority", 0) or 0),
+        "enqueued_at": float(instance.get("fired_at") or 0.0),
+    }
+    with _QUEUE_LOCK:
+        if len(_scene_queue) >= SCENE_QUEUE_CAPACITY:
+            # Lowest priority (ties: earliest arrival) is the eviction
+            # candidate — ``_scene_job_order`` sorts the other way
+            # round, so this uses its own key.
+            lowest = min(
+                _scene_queue,
+                key=lambda queued: (
+                    int(queued.get("priority", 0) or 0),
+                    float(queued.get("enqueued_at") or 0.0),
+                ),
+            )
+            if job["priority"] <= int(lowest.get("priority", 0) or 0):
+                scene = _placeholder_scene(instance, event_record)
+                scene["queued"] = False
+                scene["drop_reason"] = "queue_full"
+                instance["scene"] = scene
+                return scene
+            _scene_queue.remove(lowest)
+            _degrade_scene_job(lowest, "queue_evicted")
+        _scene_queue.append(job)
+        position = len(_scene_queue) - 1
+    scene = _placeholder_scene(instance, event_record)
+    scene["queued"] = True
+    scene["queue_position"] = position
+    instance["scene"] = scene
+    return scene
+
+
+def scene_queue_snapshot() -> list[dict]:
+    """Return a copy of the pending scene-generation queue.
+
+    返回待处理场景生成队列的副本。
+    """
+    with _QUEUE_LOCK:
+        return [dict(job) for job in _scene_queue]
+
+
+def process_scene_queue(*, limit: int | None = None) -> list[dict]:
+    """Drain queued scene-generation jobs, highest priority first.
+
+    Runs on the scheduler tick (no extra threads).  A backend failure
+    keeps the placeholder already attached to the instance, so this
+    never raises and never leaves an instance scene-less.
+
+    按优先级从高到低排空场景生成队列，由调度 tick 驱动（不起新线程）。
+    生成失败时保留实例上已有的占位场景：本函数不抛异常，也不会让
+    实例没有场景。
+    """
+    processed: list[dict] = []
+    while True:
+        with _QUEUE_LOCK:
+            if not _scene_queue:
+                break
+            _scene_queue.sort(key=_scene_job_order)
+            job = _scene_queue.pop(0)
+        instance_id = job.get("instance_id")
+        event_id = job.get("event_id")
+        instance = (
+            state.world_event_instances.get(instance_id)
+            if isinstance(instance_id, str)
+            else None
+        )
+        event_record = (
+            state.world_events.get(event_id) if isinstance(event_id, str) else None
+        )
+        if instance is None or event_record is None:
+            # Instance trimmed / event deleted while queued — drop.
+            continue
+        try:
+            scene = _try_core_scene_generation(instance, event_record)
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.warning(
+                "queued scene generation for %s failed: %s",
+                job.get("instance_id"), exc,
+            )
+            scene = None
+        if scene is None:
+            scene = instance.get("scene") or _placeholder_scene(instance, event_record)
+            scene["generated"] = False
+        scene["queued"] = False
+        instance["scene"] = scene
+        state.world_event_instances[instance["id"]] = instance
+        processed.append({
+            "instance_id": instance["id"],
+            "event_id": job.get("event_id"),
+            "status": scene.get("status"),
+        })
+        if limit is not None and len(processed) >= int(limit):
+            break
+    return processed
+
+
 def ensure_scene_for_instance(instance_id: str) -> dict | None:
     """(Re)generate the scene for a fired instance; returns the scene.
 
@@ -946,6 +1378,152 @@ def ensure_scene_for_instance(instance_id: str) -> dict | None:
         )
         instance["scene"] = _placeholder_scene(instance, record or {})
         return instance["scene"]
+
+
+# ---------------------------------------------------------------------------
+# Event chains (design §4.6 #3)
+# 事件链（设计 §4.6 第 3 条）
+# ---------------------------------------------------------------------------
+
+
+def _schedule_chain(instance: dict, event_record: dict, now: float) -> list[dict]:
+    """Queue the event's ``chain`` follow-ups into the pending queue.
+
+    The delay is written to the target event's existing
+    ``cooldown_until`` field so the normal trigger path skips it until
+    the follow-up is due; the in-memory queue only tracks *when* and
+    *why* it should fire.  Missing / disabled / cross-world targets are
+    recorded under ``instance["chain_broken"]`` — a broken chain never
+    raises.
+
+    把事件定义里的 ``chain`` 后继事件排进待触发队列。延迟写进目标
+    事件既有的 ``cooldown_until`` 字段，延迟期间普通触发路径会跳过它；
+    内存队列只记「何时、因何触发」。目标缺失 / 被禁用 / 跨世界一律
+    记进 ``instance["chain_broken"]``，断链不抛异常。
+    """
+    chain = event_record.get("chain") or []
+    if not chain:
+        return []
+    depth = int(instance.get("chain_depth", 0) or 0)
+    scheduled: list[dict] = []
+    broken: list[dict] = []
+    for entry in chain:
+        target_id = entry.get("event_id")
+        delay = float(entry.get("delay_seconds", 0.0) or 0.0)
+        target = (
+            state.world_events.get(target_id) if isinstance(target_id, str) else None
+        )
+        if target is None:
+            broken.append({"event_id": target_id, "reason": "missing_target"})
+            continue
+        if not target.get("is_enabled"):
+            broken.append({"event_id": target_id, "reason": "target_disabled"})
+            continue
+        if target.get("world_id") != instance.get("world_id"):
+            broken.append({"event_id": target_id, "reason": "target_world_mismatch"})
+            continue
+        if depth + 1 > MAX_CHAIN_DEPTH:
+            broken.append({"event_id": target_id, "reason": "chain_depth_exceeded"})
+            continue
+        fire_at = now + max(0.0, delay)
+        job = {
+            "event_id": target_id,
+            "world_id": target.get("world_id"),
+            "fire_at": fire_at,
+            "source_event_id": instance.get("event_id"),
+            "source_instance_id": instance.get("id"),
+            "depth": depth + 1,
+        }
+        with _QUEUE_LOCK:
+            if any(queued.get("event_id") == target_id for queued in _chain_queue):
+                # Already pending — keep the first scheduled time.
+                continue
+            if len(_chain_queue) >= CHAIN_QUEUE_LIMIT:
+                broken.append({"event_id": target_id, "reason": "chain_queue_full"})
+                continue
+            _chain_queue.append(job)
+        target["cooldown_until"] = fire_at
+        state.world_events[target_id] = target
+        scheduled.append(dict(job))
+    if scheduled:
+        instance["chain_scheduled"] = scheduled
+    if broken:
+        instance["chain_broken"] = broken
+        for item in broken:
+            _LOGGER.warning(
+                "event %s chain follow-up %r dropped: %s",
+                instance.get("event_id"), item.get("event_id"), item.get("reason"),
+            )
+    return scheduled
+
+
+def _drain_chain_queue(world_id: str | None, now: float) -> list[dict]:
+    """Fire every due chain follow-up for a world (``None`` = all worlds).
+
+    Due jobs were accepted at an earlier fire, so they bypass the storm
+    throttle gate; they *do* refresh the cooldown trackers so normal
+    scheduling still sees a recent fire.  A target disabled after being
+    chained is dropped (logged), never raised.
+
+    触发某个世界（``None`` 表示全部世界）所有到期的链式后续事件。
+    到期任务是先前触发时就已接受的后继，因此跳过风暴节流闸门；但仍会
+    刷新冷却记录，让普通调度仍能看到「刚发生过事件」。排入后又被禁用
+    的目标直接丢弃（记日志），不抛异常。
+    """
+    due: list[dict] = []
+    with _QUEUE_LOCK:
+        for job in list(_chain_queue):
+            if world_id is not None and job.get("world_id") != world_id:
+                continue
+            fire_at = float(job.get("fire_at") or 0.0)
+            if fire_at > now:
+                continue
+            _chain_queue.remove(job)
+            if now - fire_at > CHAIN_JOB_MAX_AGE_SECONDS:
+                _LOGGER.warning(
+                    "dropping stale chain job for event %s (due %.0fs ago)",
+                    job.get("event_id"), now - fire_at,
+                )
+                continue
+            due.append(job)
+    due.sort(key=lambda job: (float(job.get("fire_at") or 0.0), int(job.get("depth") or 0)))
+    fired: list[dict] = []
+    for job in due:
+        target_id = job.get("event_id")
+        target = (
+            state.world_events.get(target_id) if isinstance(target_id, str) else None
+        )
+        if target is None:
+            _LOGGER.warning("chained event %r vanished before firing", target_id)
+            continue
+        if not target.get("is_enabled"):
+            _LOGGER.info(
+                "chained event %s is disabled — follow-up dropped", target_id
+            )
+            continue
+        try:
+            instance = fire_event(
+                str(target_id), now=now, _chain_depth=int(job.get("depth") or 0)
+            )
+        except Exception as exc:  # noqa: BLE001 — one bad link must not stop the chain
+            _LOGGER.warning("chained event %s failed to fire: %s", target_id, exc)
+            continue
+        if instance is None:
+            continue
+        _world_cooldowns[target["world_id"]] = now
+        _event_cooldowns[str(target_id)] = now
+        fired.append(instance)
+    return fired
+
+
+def process_chain_queue(
+    *, world_id: str | None = None, now: float | None = None
+) -> list[dict]:
+    """Fire due chain follow-ups immediately; returns the fired instances.
+
+    立即触发到期的链式后续事件，返回触发的实例列表。
+    """
+    return _drain_chain_queue(world_id, _now_or(now))
 
 
 # ---------------------------------------------------------------------------
@@ -969,6 +1547,62 @@ _CHARACTER_EFFECT_FIELDS: dict[str, str] = {
     "character_stamina": "stamina",
 }
 
+#: ``<field>_delta`` effect keys → character_state field, applied to
+#: every ``affected_characters`` entry (design §4.6 #1).  Unlike the
+#: ``character_*`` keys above — which target one explicit
+#: ``effects["character_id"]`` — these fan out to the whole affected
+#: cast without needing a target id.
+#: ``character_*_delta`` 效果键 → character_state 字段，作用于全部
+#: ``affected_characters``（设计 §4.6 第 1 条）。
+_CHARACTER_DELTA_FIELDS: dict[str, str] = {
+    "character_mood_delta": "mood",
+    "character_health_delta": "health",
+    "character_hunger_delta": "hunger",
+    "character_thirst_delta": "thirst",
+    "character_stamina_delta": "stamina",
+}
+
+
+def _apply_character_delta(
+    character_id: str, field: str, delta: Any, event_id: str
+) -> bool:
+    """Apply one ``character_*_delta`` value to one character's state.
+
+    Returns True when the delta was applied, False when the value is not
+    numeric.  Core fields go through :func:`character_state.apply_patch`
+    (``reason="world_event"``); ``stamina`` is an extra field in A3.2 and
+    is applied through ``apply_extra_field_change`` instead.
+
+    把一个 ``character_*_delta`` 值应用到某个角色的状态：返回 True 表示
+    已应用，False 表示值不是数字。核心字段走 ``apply_patch``
+    （``reason="world_event"``）；``stamina`` 在 A3.2 里是附加字段，
+    改走 ``apply_extra_field_change``。
+    """
+    from xijian_api.stubs import character_state as cs_stub
+
+    try:
+        delta_f = float(delta)
+    except (TypeError, ValueError):
+        _LOGGER.warning(
+            "event %s character delta %r is not numeric — skipped", event_id, delta
+        )
+        return False
+    record = cs_stub.get_or_init_state(character_id)
+    current = float(record.get(field, 0.0) or 0.0)
+    target_value = current + delta_f
+    extra_fields = tuple(getattr(cs_stub, "EXTRA_VALUE_FIELDS", ()) or ())
+    if field in extra_fields:
+        cs_stub.apply_extra_field_change(
+            character_id, field, target_value,
+            reason="world_event", ref_id=event_id,
+        )
+    else:
+        cs_stub.apply_patch(
+            character_id, {field: target_value},
+            reason="world_event", ref_id=event_id,
+        )
+    return True
+
 
 def _apply_event_effects(instance: dict, event_record: dict) -> list[str]:
     """Apply ``payload.effects`` from a fired event to live state.
@@ -982,6 +1616,12 @@ def _apply_event_effects(instance: dict, event_record: dict) -> list[str]:
       / ``character_thirst`` / ``character_stamina`` → applied to the
       character named by ``effects['character_id']`` (or
       ``target_character_id``) via the A3.2 character_state API.
+    * ``character_mood_delta`` / ``character_health_delta`` /
+      ``character_hunger_delta`` / ``character_thirst_delta`` /
+      ``character_stamina_delta`` → applied to every
+      ``affected_characters`` entry (the main characters the user
+      talks to), through ``character_state.apply_patch``.  Design §4.6
+      #1: no explicit target id needed.
     * ``world_state`` (dict) → merged into the world's environment
       (``weather`` / ``time_of_day`` / ``light_level`` / ``env_meta``).
 
@@ -1046,6 +1686,27 @@ def _apply_event_effects(instance: dict, event_record: dict) -> list[str]:
                 _LOGGER.warning(
                     "event effect %s on character %s failed: %s", key, target, exc,
                 )
+            applied.append(key)
+            continue
+        # --- character_*_delta → every affected main character ---
+        if key in _CHARACTER_DELTA_FIELDS:
+            field = _CHARACTER_DELTA_FIELDS[key]
+            affected_characters = instance.get("affected_characters") or []
+            if not affected_characters:
+                _LOGGER.warning(
+                    "event effect %s has no affected_characters — skipped", key
+                )
+                continue
+            for character_id in affected_characters:
+                if not isinstance(character_id, str) or not character_id:
+                    continue
+                try:
+                    _apply_character_delta(character_id, field, delta, event_id)
+                except Exception as exc:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "event effect %s on character %s failed: %s",
+                        key, character_id, exc,
+                    )
             applied.append(key)
             continue
         # --- world_state dict → world environment ---
@@ -1167,6 +1828,21 @@ def tick_world(world_id: str, *, now: float | None = None) -> list[dict]:
     if world_record is None:
         return []
 
+    # §4.6 chain follow-ups: events accepted at an earlier fire become
+    # due here.  They are real firings, so they refresh the cooldown
+    # trackers used by the storm throttle below.
+    # §4.6 链式后续：先前触发时排入的事件在这里到期并真正触发。
+    chain_fired = _drain_chain_queue(world_id, timestamp)
+
+    # §4.6 scene queue: bound the generation work per tick.  Failures
+    # already degrade to the placeholder inside, and this must never
+    # break the tick.
+    # §4.6 场景队列：每个 tick 限额排空，内部失败已降级为占位场景。
+    try:
+        process_scene_queue(limit=SCENE_QUEUE_CAPACITY)
+    except Exception as exc:  # noqa: BLE001 — scene work must not break the tick
+        _LOGGER.warning("scene queue drain failed: %s", exc)
+
     plot_activated = _evaluate_plot_triggers_safely(world_id)
 
     candidates: list[tuple[int, dict]] = []
@@ -1201,7 +1877,7 @@ def tick_world(world_id: str, *, now: float | None = None) -> list[dict]:
             continue
         candidates.append((int(record.get("priority", 0)), record))
 
-    fired: list[dict] = []
+    fired: list[dict] = list(chain_fired)
     if candidates:
         # A5.4 overload shortcut — if the overload protection is in a
         # recovery window, drop every candidate outright instead of
@@ -1213,7 +1889,6 @@ def tick_world(world_id: str, *, now: float | None = None) -> list[dict]:
                 skipped.append(
                     {"event_id": record["id"], "reason": "overload_active"}
                 )
-            fired = []
             if skipped:
                 _LOGGER.debug(
                     "tick_world(%s): %d fired, %d skipped (overload-active drop)",
@@ -1463,6 +2138,9 @@ def reset_for_testing() -> None:
     state.world_event_categories_disabled.clear()
     _world_cooldowns.clear()
     _event_cooldowns.clear()
+    with _QUEUE_LOCK:
+        _scene_queue.clear()
+        _chain_queue.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -1499,6 +2177,10 @@ __all__ = [
     "TRIGGER_CONDITION",
     "DEFAULT_SCHEDULER_INTERVAL_SECONDS",
     "DEFAULT_GLOBAL_COOLDOWN_SECONDS",
+    "SCENE_QUEUE_CAPACITY",
+    "CHAIN_QUEUE_LIMIT",
+    "MAX_CHAIN_DEPTH",
+    "CHAIN_JOB_MAX_AGE_SECONDS",
     # Errors
     "EventError",
     # Pure helpers (exposed for tests)
@@ -1512,6 +2194,7 @@ __all__ = [
     "_matches_disabled_categories",
     "_pick_fire_payload",
     "_validate_trigger",
+    "_validate_chain",
     # CRUD
     "create_event",
     "get_event",
@@ -1530,10 +2213,21 @@ __all__ = [
     "_try_core_scene_generation",
     "get_instance_scene",
     "ensure_scene_for_instance",
+    # Scene-generation queue (§4.6 #2)
+    "_enqueue_scene_generation",
+    "scene_queue_snapshot",
+    "process_scene_queue",
+    # Event chains (§4.6 #3)
+    "_schedule_chain",
+    "_drain_chain_queue",
+    "process_chain_queue",
     # Event effects (A4.1)
     "_apply_event_effects",
+    "_apply_character_delta",
+    "_resolve_affected_characters",
     "_NPC_EFFECT_FIELDS",
     "_CHARACTER_EFFECT_FIELDS",
+    "_CHARACTER_DELTA_FIELDS",
     # Category toggles
     "set_category_disabled",
     "is_category_disabled",
