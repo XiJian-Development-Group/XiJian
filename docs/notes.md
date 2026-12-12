@@ -1882,3 +1882,10 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 **验证**：Core 新增 `test_desktop_agent_bridge.py` 7 条（激活带上角色名与地址、收起调 hide、Agent 不在如实报告、缺图片路径 400、文件不存在 400、激活把路径交给 Agent、还原调 clear）。Agent 新增 `PetSpecTests` 3 条，合计 10 条全过。headless Agent 实测：`/v1/agent/pet` 返回 headless、`/v1/agent/wallpaper` 读到当前壁纸路径、非法路径 400、未授权 401。桌面页 Playwright 跑通：添加桌宠 → 显示（提示无界面模式）→ 收起 → 添加壁纸 → 应用不存在图片得到 400。
 
 **没验的**：真实窗口长什么样、壁纸真的换上去（都会在你屏幕上产生可见变化，留给你点一下看）。
+
+### 发布 v2.0.0（Prerelease）
+
+- `Config/Config.json` 的 `Version.CoreApi` 改为 `v2.0.0`，跑 `core/scripts/sync-versions.py` 同步 pyproject / `__init__` / `_version.py`；`api_version` 仍是协议版本 `1.1.0`，不跟着动。
+- `release-notes.md` 顶部新增 v2.0.0 段落，release body 只取这一段。
+- tag `v2.0.0`（此前 Core 用 `Core@vX`，v2 是整包发布，改用不带前缀的 tag），资产 `XiJian-2.0.0-installer.zip`（29 MB，含签名后的安装器）。
+- `xijian version` 改打构建版本；安装器 status 读 payload 的 `VERSION` 文件，避免运行 payload 二进制时写日志破坏签名封条。
