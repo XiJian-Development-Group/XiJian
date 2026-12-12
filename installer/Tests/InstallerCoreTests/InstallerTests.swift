@@ -30,6 +30,7 @@ final class InstallerTests: XCTestCase {
         try write("core/xijian-api", "#!/bin/sh\necho xijian 9.9.9\n", executable: true)
         try write("core/_internal/base_library.zip", "zip")
         try write("core/webui/index.html", "<html>new</html>")
+        try write("core/VERSION", "9.9.9\n")
         try write("agent/隙间 Agent.app/Contents/MacOS/XiJianAgent", "binary")
         try write("launcher/隙间.app/Contents/MacOS/XiJianLauncher", "binary")
         try write("bin/xijian", "#!/bin/sh\n", executable: true)
@@ -52,6 +53,7 @@ final class InstallerTests: XCTestCase {
         XCTAssertTrue(fileManager.fileExists(atPath: paths.coreWebUI.appendingPathComponent("index.html").path))
         XCTAssertTrue(fileManager.fileExists(atPath: paths.agentApp.path))
         XCTAssertTrue(fileManager.fileExists(atPath: paths.launcherApp.path))
+        XCTAssertTrue(fileManager.fileExists(atPath: paths.core.appendingPathComponent("VERSION").path))
 
         let shim = try String(contentsOf: paths.cliShim, encoding: .utf8)
         XCTAssertTrue(shim.contains(paths.coreBinary.path))
@@ -63,6 +65,7 @@ final class InstallerTests: XCTestCase {
         let status = installer().status()
         XCTAssertTrue(status.installed)
         XCTAssertEqual(status.coreVersion, "9.9.9")
+        XCTAssertEqual(status.payloadVersion, "9.9.9")
     }
 
     func testAgentLivesInsideCore() throws {

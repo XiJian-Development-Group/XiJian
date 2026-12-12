@@ -64,7 +64,7 @@ public struct InstallPaths {
 
     /// 程序文件：这些在覆盖更新时替换，旧版本先备份。
     public var programNames: [String] {
-        ["xijian-api", "_internal", "webui"]
+        ["xijian-api", "_internal", "webui", "VERSION"]
     }
 
     /// 备份时多算一个 Agent；它由 copyApps 单独搬运，不在 programNames 里。
