@@ -105,6 +105,53 @@ def test_scheduler_respects_disable_flag(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# v2 §4.4 天气词表与广播
+# ---------------------------------------------------------------------------
+
+
+def test_weather_vocabulary_is_shared_with_environment():
+    assert world_environment.WEATHER_VALUES == world_director.WEATHER_VALUES
+    assert world_environment.DEFAULT_WEATHER in world_director.WEATHER_VALUES
+
+
+def test_director_still_rejects_sunny():
+    # 词表统一是环境层归一，导演的严格校验不能放宽。
+    assert "weather" not in world_director.parse_directive('{"weather": "sunny"}')
+
+
+def test_director_patch_broadcasts_environment_change(world_id, monkeypatch):
+    from xijian_api.routes import ws_routes
+
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        ws_routes,
+        "publish_event",
+        lambda event_type, data=None: events.append((event_type, data)),
+    )
+    world_director.run_once(world_id, complete=lambda messages: '{"weather": "storm"}')
+    assert len(events) == 1
+    event_type, payload = events[0]
+    assert event_type == "world.environment.changed"
+    assert payload["world_id"] == world_id
+    assert payload["weather"] == "storm"
+    for key in ("time_of_day", "light_level", "day", "season"):
+        assert key in payload
+
+
+def test_director_noop_patch_does_not_broadcast(world_id, monkeypatch):
+    from xijian_api.routes import ws_routes
+
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        ws_routes,
+        "publish_event",
+        lambda event_type, data=None: events.append((event_type, data)),
+    )
+    world_director.run_once(world_id, complete=lambda messages: "{}")
+    assert events == []
+
+
+# ---------------------------------------------------------------------------
 # HTTP 面
 # ---------------------------------------------------------------------------
 

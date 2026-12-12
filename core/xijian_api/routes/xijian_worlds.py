@@ -317,7 +317,12 @@ def patch_environment(world_id: str):
     body = _require_json()
     if worlds_stub.get(world_id) is None:
         raise ApiError(404, "world not found", "not_found_error", code="world_not_found")
-    record = env_stub.patch_environment(world_id, body)
+    try:
+        record = env_stub.patch_environment(world_id, body)
+    except env_stub.EnvironmentError as exc:
+        raise ApiError(
+            400, str(exc), "invalid_request_error", code="environment_error"
+        )
     return jsonify(record)
 
 

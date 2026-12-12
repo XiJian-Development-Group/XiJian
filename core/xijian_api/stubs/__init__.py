@@ -44,6 +44,7 @@ from xijian_api.stubs import (
     multimodal,
     wallets,
     world_audit,
+    world_clock,
     world_compute_config,
     world_currencies,
     world_economy_state,
@@ -126,6 +127,10 @@ def seed_all(seed_demo_data: bool = True) -> None:
     events.seed_default()
     # A4 世界导演 — 独立的一次 AI 调用维持世界自洽（与其他调度器一样环境变量门控）
     world_director.seed_default()
+    # 设计 §4.4 — 世界时钟自行推进 time_of_day，环境模拟器按马尔可夫表漂移天气。
+    # 两者都不播种数据，属于系统级默认值；线程与其他调度器一样受环境变量门控。
+    world_clock.seed_default()
+    world_environment.seed_default()
     # A4.3 scene system — no default POIs / travel modes / scene
     # interactions; the world library is operator-curated.  We still
     # call the seed hooks so future additions have a stable entry point.
@@ -234,6 +239,7 @@ __all__ = [
     "video",
     "wallets",
     "world_audit",
+    "world_clock",
     "world_compute_config",
     "world_currencies",
     "world_economy_state",
