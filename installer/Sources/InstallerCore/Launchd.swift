@@ -1,0 +1,86 @@
+import Foundation
+
+/// launchd 配置的生成与启停。
+public enum Launchd {
+    public static let coreLabel = "com.skyc8266.xijian.core"
+    public static let agentLabel = "com.skyc8266.xijian.agent"
+
+    static func escape(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    public static func corePlist(paths: InstallPaths) -> String {
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>\(coreLabel)</string>
+            <key>ProgramArguments</key>
+            <array><string>\(escape(paths.coreBinary.path))</string></array>
+            <key>WorkingDirectory</key>
+            <string>\(escape(paths.core.path))</string>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key>
+            <dict><key>SuccessfulExit</key><false/></dict>
+            <key>ThrottleInterval</key><integer>10</integer>
+            <key>LimitLoadToSessionType</key><string>Aqua</string>
+            <key>StandardOutPath</key>
+            <string>\(escape(paths.logs.appendingPathComponent("core.log").path))</string>
+            <key>StandardErrorPath</key>
+            <string>\(escape(paths.logs.appendingPathComponent("core.log").path))</string>
+        </dict>
+        </plist>
+        """
+    }
+
+    public static func agentPlist(paths: InstallPaths) -> String {
+        let binary = paths.agentApp.appendingPathComponent("Contents/MacOS/XiJianAgent").path
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>\(agentLabel)</string>
+            <key>ProgramArguments</key>
+            <array><string>\(escape(binary))</string></array>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key>
+            <dict><key>SuccessfulExit</key><false/></dict>
+            <key>ThrottleInterval</key><integer>10</integer>
+            <key>LimitLoadToSessionType</key><string>Aqua</string>
+            <key>StandardOutPath</key>
+            <string>\(escape(paths.logs.appendingPathComponent("agent.log").path))</string>
+            <key>StandardErrorPath</key>
+            <string>\(escape(paths.logs.appendingPathComponent("agent.log").path))</string>
+        </dict>
+        </plist>
+        """
+    }
+
+    @discardableResult
+    public static func bootstrap(plist: URL, useLaunchctl: Bool) -> Bool {
+        guard useLaunchctl else { return false }
+        let domain = "gui/\(getuid())"
+        // 已加载时先摘掉，再加载新内容。
+        _ = Shell.run("/bin/launchctl", ["bootout", "\(domain)/\(label(of: plist))"])
+        let result = Shell.run("/bin/launchctl", ["bootstrap", domain, plist.path])
+        return result.status == 0
+    }
+
+    @discardableResult
+    public static func bootout(label: String, useLaunchctl: Bool) -> Bool {
+        guard useLaunchctl else { return false }
+        let domain = "gui/\(getuid())"
+        return Shell.run("/bin/launchctl", ["bootout", "\(domain)/\(label)"]).status == 0
+    }
+
+    static func label(of plist: URL) -> String {
+        plist.deletingPathExtension().lastPathComponent
+    }
+}

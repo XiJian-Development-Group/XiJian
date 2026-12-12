@@ -1849,3 +1849,15 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - WebUI 新增 `realtime.js`：拿票据、连 WS、断线指数退避重连（每次换新票）；收到 `character.initiated_action` 刷新角标、弹提示，事件里的角色还不在列表时先补一次角色列表再显示名字（否则只能显示「角色」）。
 
 **验证**：新增 `core/tests/test_realtime_agent.py` 9 条（票据一次性、票据接口鉴权、假 Agent 收到带 Bearer 的通知、Agent 不在返回 false、通知路由校验、publish_event 触发通知）。真链路（Core 18984 + Agent 18597 + 无头浏览器）：WS 认证成功，创建主动动作后角标 1→2、提示显示「林晚：…」，Agent 日志出现 `notify: 隙间 | 晚上海边风大，记得穿外套。`，控制台无报错。
+
+### 安装器（第四阶段）
+
+- `installer/` 是一个 SwiftPM 包，产出两个可执行：`XiJianInstaller`（安装器本体，带图形界面与命令行两种模式）与 `XiJianLauncher`（`隙间.app`，读 discovery 后用默认浏览器打开 WebUI）。
+- 安装器把 Core 冻结产物、Agent、快捷入口打进 `Contents/Resources/Payload`，一次装到 `~/Library/Application Support/XiJian/Core`、`~/Applications`、`/usr/local/bin/xijian` 与两个 LaunchAgent plist。
+- 覆盖更新只替换程序文件（`xijian-api`、`_internal`、`webui`），旧文件移到 `Core/.backups/<时间戳>/`；`config.toml`、`models`、`files`、`xijian.db` 等用户数据原地保留。写入失败自动从备份回滚，安装失败重试一次。
+- 签名在构建期完成：`build-installer.sh` 逐个签 Core 里的 Mach-O（`Python.framework` 内的二进制也签）、Agent、快捷入口与安装器本体，全部使用同一张自签证书。
+- 卸载只删程序、plist、shim 与两个 .app，数据留着，报告里给出数据路径。
+
+**签名的一个坑**：给 Core 主程序开 hardened runtime 后，PyInstaller 自带的 `Python.framework` 会因 Team ID 与主程序不同被库校验拒绝加载（`mapping process and mapped file (non-platform) have different Team IDs`）。Core 里的二进制一律普通签名，不开 `--options runtime`；`.app` 仍然开。
+
+**验证**：`swift test` 6 条（布局、数据保留、重装备份、卸载保数据、回滚、plist 转义）全过；安装器命令行在临时 root 跑完整流程（安装 → 布局 → 数据 → shim 跑 `version` → 签名随复制保留 → 状态 JSON → 重装备份 → 卸载保数据）全过；本机真实安装后 `healthz=200`、`隙间.app --print` 输出 `http://127.0.0.1:18500/`、Core/Agent/Launcher 签名校验通过。图形界面与 launchd 的实际拉起未在本机验证（网关不允许 bootstrap，窗口也没开）。
