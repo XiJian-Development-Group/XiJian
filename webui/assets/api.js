@@ -295,6 +295,23 @@ export const api = {
   deleteCharacter: (id) =>
     request(`/v1/xijian/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
+  // 3D 舞台：模型 / 动作 / 行为触发 / 世界环境。
+  // selectCharacterMotion 对应的后端路由来自设计 §5.5；v2/webui 上还没有
+  // 合并时它回 404，舞台会退回本地 selectMotion 规则。
+  characterModels: (id) =>
+    request(`/v1/xijian/characters/${encodeURIComponent(id)}/models`),
+  characterMotions: (id) =>
+    request(`/v1/xijian/characters/${encodeURIComponent(id)}/motions`),
+  selectCharacterMotion: (id, body = {}) =>
+    request(`/v1/xijian/characters/${encodeURIComponent(id)}/motions/select`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  characterBehavior: (id) =>
+    request(`/v1/xijian/characters/${encodeURIComponent(id)}/state/behavior`),
+  worldEnvironment: (id) =>
+    request(`/v1/xijian/worlds/${encodeURIComponent(id)}/environment`),
+
   // 说话方式：对话风格参考（设计 §5.4）。Core 没有这些路由时返回 404。
   characterDialogueStyle: (id) =>
     request(`/v1/xijian/characters/${encodeURIComponent(id)}/dialogue-style`),

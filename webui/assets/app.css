@@ -1077,17 +1077,97 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.28); }
 
 .tab-panel { display: flex; flex-direction: column; gap: 16px; }
 
-/* 3D 舞台容器：渲染逻辑在 stage/ 里接上，这里只定尺寸与降级位置 */
+/* 对话区：消息流 + 常驻 3D 舞台（宽屏在右，窄屏在上） */
+
+.chat-area {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 28vw, 360px);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.chat-stream {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 16px 18px 6px 0;
+}
+
+/* 3D 舞台容器：渲染逻辑在 stage/ 里，这里只定尺寸与降级位置 */
 .stage {
   position: relative;
-  flex: none;
-  min-height: 220px;
+  flex: 1;
+  min-height: 200px;
   border-radius: var(--radius-l);
   background: var(--hover);
   overflow: hidden;
 }
 
-.stage[hidden] { display: none; }
+.stage-root { position: absolute; inset: 0; }
+.stage-canvas { display: block; width: 100%; height: 100%; }
+
+.stage-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-fallback[hidden] { display: none; }
+
+.stage-portrait {
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center top;
+}
+
+.stage-initial {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.stage-status {
+  margin: 0;
+  min-height: 16px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+.stage-inline {
+  flex: none;
+  height: 320px;
+  min-height: 240px;
+}
+
+@media (max-width: 860px) {
+  .chat-area {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(150px, 26vh) minmax(0, 1fr);
+  }
+  .stage-column { grid-row: 1; padding: 12px 14px 0; }
+  .chat-stream { grid-row: 2; }
+  .stage { min-height: 120px; }
+}
 
 /* 详情页：就地错误提示、筛选条、勾选框、地点树 */
 .form-status {

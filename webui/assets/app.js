@@ -30,6 +30,7 @@ import * as inboxView from "./views/inbox.js";
 import * as packsView from "./views/packs.js";
 import * as desktopView from "./views/desktop.js";
 import * as settingsView from "./views/settings.js";
+import { createStage } from "./stage/stage.js";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -63,6 +64,9 @@ const store = createStore({
 
 // 同一个引用：视图与外壳都读这一份，写入统一走 store.set / store.refresh。
 const state = store.get();
+
+// 3D 舞台：全局一个实例，chat 与角色形象页共用。没有 WebGL 时内部退化为立绘。
+const stage = createStage({ api });
 
 // 不属于界面状态的东西留在模块里。
 let abortController = null;
@@ -368,6 +372,7 @@ const ctx = {
   reloadPresets,
   autoGrow,
   showOnboarding: () => showOnboarding(),
+  stage,
 };
 
 function navigate(target) {
@@ -396,6 +401,12 @@ function applyRoute(route) {
     if (section) section.hidden = name !== route.view;
   }
 
+  // 舞台只在对话与角色形象页可见，其余视图停 rAF。
+  stage.setVisible(
+    route.view === "chat"
+      || (route.view === "characters" && Boolean(route.id) && (route.tab ?? "") === "assets"),
+  );
+
   const section = $(`#view-${route.view}`);
   if (!section) return;
 
@@ -422,6 +433,7 @@ function applyRoute(route) {
   if (route.view === "desktop") return void desktopView.render(section.querySelector("#desktopBody"), ctx);
   if (route.view === "settings") return void settingsView.render(section, ctx);
   chatView.render(section, ctx);
+  syncChatStage();
 }
 
 /** 强制重画当前路由（数据变了但地址没变时用）。 */
@@ -430,10 +442,25 @@ function refreshRoute() {
   return applyRoute(router.current());
 }
 
+/** 把舞台接到对话视图的容器上，并显示当前角色。 */
+function syncChatStage() {
+  const section = $("#view-chat");
+  if (!section) return;
+  const holder = section.querySelector("#stage");
+  const status = section.querySelector("#stageStatus");
+  if (!holder) return;
+  stage.mount(holder, { statusElement: status });
+  stage.show(characterByID(state.currentCharacterID));
+  stage.loadEnvironment();
+}
+
 const router = createRouter({ onChange: applyRoute });
 
 // 数据变了就重画顶栏，不用每个调用点自己记得刷。
-store.subscribe((value) => value.currentCharacterID, () => renderChatTopbar(), { label: "chat-character" });
+store.subscribe((value) => value.currentCharacterID, () => {
+  renderChatTopbar();
+  if (state.view === "chat") syncChatStage();
+}, { label: "chat-character" });
 store.subscribe((value) => value.characters, () => renderChatTopbar(), { label: "chat-characters" });
 
 // ---------------------------------------------------------------------------
@@ -550,6 +577,7 @@ function selectCharacter(characterID) {
   renderChatTopbar();
   renderChatThread();
   renderRecent();
+  syncChatStage();
   if (existing) retryConversationSync(existing);
 }
 
@@ -1022,7 +1050,9 @@ const handlers = {
     if (state.view === "inbox") refreshRoute();
   },
 
-  "character.state.changed": () => {
+  "character.state.changed": (data) => {
+    // 状态机换了行为绑定时，舞台按绑定的 motion 切动作。
+    stage.refreshBehavior({ characterId: data?.character_id ?? null });
     if (state.view === "characters") refreshRoute();
   },
 
@@ -1030,7 +1060,8 @@ const handlers = {
     if (state.view === "worlds") refreshRoute();
   },
 
-  "world.environment.changed": () => {
+  "world.environment.changed": (data) => {
+    stage.applyEnvironmentEvent(data);
     if (state.view === "worlds") refreshRoute();
   },
 

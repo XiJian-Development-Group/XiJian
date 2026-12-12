@@ -724,14 +724,30 @@ async function renderAssets(panel, character, ctx) {
     }),
   );
 
+  // 舞台实时预览：与对话视图共用同一个舞台实例，切到别的标签页时停 rAF。
+  const preview = el("div", { class: "group" });
+  preview.append(groupTitle("舞台预览"));
+  const holder = el("div", {
+    class: "stage stage-inline",
+    id: "stagePreview",
+    "aria-hidden": "true",
+  });
+  const stageStatus = el("p", {
+    class: "stage-status",
+    id: "stagePreviewStatus",
+    "aria-live": "polite",
+  });
+  preview.append(holder, stageStatus);
+  panel.append(preview);
+  if (ctx.stage) {
+    ctx.stage.mount(holder, { statusElement: stageStatus });
+    ctx.stage.show(character, { models, motions, force: true });
+  } else {
+    stageStatus.textContent = "舞台没有初始化";
+  }
+
   // 表情映射检查：拿当前启用模型的 rig_meta 里声明的表情，对照默认情绪。
   panel.append(groupTitle("表情映射检查"));
-  panel.append(
-    el("p", {
-      class: "form-status",
-      text: "舞台实时预览需要 3D 运行环境；WebUI 这里管理模型与动作，实际显示由桌面端舞台负责。",
-    }),
-  );
   const active = models.find(modelActive) ?? null;
   if (!active) {
     panel.append(emptyNote("没有启用的模型，无法检查表情映射。"));
@@ -818,6 +834,8 @@ async function renderVoice(panel, character, ctx) {
               const url = URL.createObjectURL(blob);
               const audio = new Audio(url);
               audio.addEventListener?.("ended", () => URL.revokeObjectURL(url));
+              // 有舞台时让口型跟着这段语音走；没有舞台也不影响播放。
+              ctx.stage?.attachAudio?.(audio);
               await audio.play();
             } catch (error) {
               ctx.toast(`试听失败：${errorMessage(error)}`, "error");

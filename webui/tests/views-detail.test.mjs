@@ -238,7 +238,9 @@ test("角色详情：形象页按 is_active 显示使用中，并检查表情映
   restore.restore();
 
   const titles = [...panel.querySelectorAll(".group-title")].map((node) => node.textContent);
-  assert.deepEqual(titles, ["3D 模型", "动作库", "表情映射检查"]);
+  assert.deepEqual(titles, ["3D 模型", "动作库", "舞台预览", "表情映射检查"]);
+  // 测试上下文里没有舞台实例，预览位显示占位说明而不是报错。
+  assert.match(panel.querySelector("#stagePreviewStatus").textContent, /舞台没有初始化/);
   assert.match(panel.textContent, /使用中/);
   assert.match(panel.textContent, /版本 2/);
   assert.match(panel.textContent, /默认情绪「shy」在映射里找不到对应项/);

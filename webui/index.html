@@ -88,18 +88,24 @@
         </div>
       </header>
 
-      <div class="thread" id="thread" role="log" aria-live="polite"></div>
+      <div class="chat-area">
+        <div class="chat-stream">
+          <div class="thread" id="thread" role="log" aria-live="polite"></div>
 
-      <!-- 3D 舞台挂载点：模型加载与渲染在 assets/stage/ 里接上，本阶段只留容器。 -->
-      <div class="stage" id="stage" aria-hidden="true" hidden></div>
-
-      <div class="empty-chat" id="emptyChat" hidden>
-        <div class="empty-illustration" aria-hidden="true">
-          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".35"/><path d="M22 34c4-8 16-8 20 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="25" cy="26" r="1.8" fill="currentColor"/><circle cx="39" cy="26" r="1.8" fill="currentColor"/></svg>
+          <div class="empty-chat" id="emptyChat" hidden>
+            <div class="empty-illustration" aria-hidden="true">
+              <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".35"/><path d="M22 34c4-8 16-8 20 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="25" cy="26" r="1.8" fill="currentColor"/><circle cx="39" cy="26" r="1.8" fill="currentColor"/></svg>
+            </div>
+            <p class="empty-title">还没有开始对话</p>
+            <p class="empty-hint" id="emptyHint">先在上方选一个角色，或者说点什么。</p>
+            <div class="starter-grid" id="starterGrid"></div>
+          </div>
         </div>
-        <p class="empty-title">还没有开始对话</p>
-        <p class="empty-hint" id="emptyHint">先在上方选一个角色，或者说点什么。</p>
-        <div class="starter-grid" id="starterGrid"></div>
+
+        <div class="stage-column">
+          <div class="stage" id="stage" aria-hidden="true"></div>
+          <p class="stage-status" id="stageStatus" aria-live="polite">选择一个角色后显示舞台</p>
+        </div>
       </div>
 
       <form class="composer" id="composer">
@@ -325,6 +331,17 @@
   </div>
 </template>
 
+<!-- 第三方 3D 库从 vendor/ 走裸模块名；浏览器原生 import map 解析，无构建步骤。 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/assets/vendor/three.module.js",
+    "three/addons/": "/assets/vendor/addons/",
+    "@pixiv/three-vrm": "/assets/vendor/three-vrm.module.js",
+    "@pixiv/three-vrm-animation": "/assets/vendor/three-vrm-animation.module.js"
+  }
+}
+</script>
 <script type="module" src="/assets/app.js"></script>
 </body>
 </html>
