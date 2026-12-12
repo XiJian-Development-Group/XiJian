@@ -15,6 +15,8 @@ via ``POST /v1/xijian/characters``; the demo record is intentionally
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 from xijian_api.stubs import state
@@ -391,6 +393,267 @@ def update_state(character_id: str, patch: dict, *, protection_enabled: bool) ->
     return state_record, None
 
 
+# ---------------------------------------------------------------------------
+# Resource field validation 资源字段校验
+# ---------------------------------------------------------------------------
+
+#: Animation container formats the stage can load (design §5.5).
+#: 舞台可加载的动画容器格式（设计 §5.5）。
+VALID_MOTION_FORMATS: frozenset[str] = frozenset({"vrma", "glb", "fbx", "bvh"})
+
+#: Business emotions the stage resolves to model expressions (design §2.4).
+#: 舞台解析成模型表情的业务情绪（设计 §2.4）。
+BUSINESS_EMOTIONS: tuple[str, ...] = (
+    "neutral", "happy", "sad", "angry", "shy", "excited", "tired",
+)
+
+#: VRM 1.0 standard expression names (design §2.4).
+#: VRM 1.0 标准表情名（设计 §2.4）。
+VRM_EXPRESSIONS: frozenset[str] = frozenset({
+    "happy", "angry", "sad", "relaxed", "surprised",
+    "aa", "ih", "ou", "ee", "oh",
+    "blink", "blinkLeft", "blinkRight",
+    "lookUp", "lookDown", "lookLeft", "lookRight", "neutral",
+})
+
+#: Handwriting statuses reachable through the API this release (design §5.7).
+#: 本版本 API 允许的笔迹状态（设计 §5.7）。
+ALLOWED_HANDWRITING_STATUSES: frozenset[str] = frozenset({"disabled"})
+
+
+def _url_or_path_suffix(ref: Any) -> str | None:
+    """Return the lower-case file suffix of a path or URL.
+
+    返回路径或 URL 的小写文件扩展名（不含点），没有则返回 ``None``。
+    """
+    if not isinstance(ref, str) or not ref.strip():
+        return None
+    leaf = ref.strip().split("?", 1)[0].rsplit("/", 1)[-1]
+    if "." not in leaf:
+        return None
+    return leaf.rsplit(".", 1)[-1].lower() or None
+
+
+def _storage_base_path() -> Path:
+    """Resolve the storage root the same way the API config does.
+
+    按 API 配置相同的方式解析存储根目录。
+    ``XIJIAN_DATA_DIR`` wins over the TOML ``storage.base_dir``; a
+    config that fails to parse falls back to the documented default so
+    a file probe can never raise.
+
+    ``XIJIAN_DATA_DIR`` 优先于 TOML 的 ``storage.base_dir``；配置解析失败时
+    回落到文档默认值，保证文件探测不会抛异常。
+    """
+    try:
+        from xijian_api.config import Config
+
+        return Config.from_env().storage.base_path
+    except Exception:  # noqa: BLE001 — a probe must never explode
+        base = (
+            os.environ.get("XIJIAN_DATA_DIR")
+            or "~/Library/Application Support/XiJian/Core"
+        )
+        return Path(os.path.expanduser(base))
+
+
+def _normalise_motion_format(raw: Any, animation_ref: Any) -> str | None:
+    """Validate ``format``; infer it from ``animation_ref`` when omitted.
+
+    校验 ``format``；省略时从 ``animation_ref`` 的扩展名推断。
+    Unrecognised values raise :class:`CharacterError` with
+    ``code="invalid_motion_format"``.
+    非法值抛 ``code="invalid_motion_format"`` 的 :class:`CharacterError`。
+    """
+    if raw is None:
+        suffix = _url_or_path_suffix(animation_ref)
+        return suffix if suffix in VALID_MOTION_FORMATS else None
+    if not isinstance(raw, str) or raw.strip().lower() not in VALID_MOTION_FORMATS:
+        raise CharacterError(
+            "format must be one of %s, got %r" % (sorted(VALID_MOTION_FORMATS), raw),
+            code="invalid_motion_format",
+            param="format",
+        )
+    return raw.strip().lower()
+
+
+def _normalise_duration_ms(raw: Any, *, default: int = 0) -> int:
+    """Validate a non-negative integer duration. 校验非负整数时长。"""
+    if raw is None:
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise CharacterError(
+            "duration_ms must be an integer >= 0, got %r" % (raw,),
+            code="invalid_duration_ms",
+            param="duration_ms",
+        )
+    return raw
+
+
+def _normalise_trigger_tags(raw: Any, *, default: list[str] | None = None) -> list[str]:
+    """Validate a list of non-empty trigger tags. 校验非空字符串组成的触发标签列表。"""
+    if raw is None:
+        return list(default or [])
+    if not isinstance(raw, list):
+        raise CharacterError(
+            "trigger_tags must be a list of strings, got %r" % (raw,),
+            code="invalid_trigger_tags",
+            param="trigger_tags",
+        )
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise CharacterError(
+                "trigger_tags entries must be non-empty strings, got %r" % (item,),
+                code="invalid_trigger_tags",
+                param="trigger_tags",
+            )
+        out.append(item.strip())
+    return out
+
+
+def _normalise_priority(raw: Any, *, default: int = 0) -> int:
+    """Validate an integer priority. 校验整数优先级。"""
+    if raw is None:
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise CharacterError(
+            "priority must be an integer, got %r" % (raw,),
+            code="invalid_priority",
+            param="priority",
+        )
+    return raw
+
+
+def _normalise_loop(raw: Any, *, default: bool = False) -> bool:
+    """Validate a boolean loop flag. 校验布尔循环标志。"""
+    if raw is None:
+        return default
+    if not isinstance(raw, bool):
+        raise CharacterError(
+            "loop must be a boolean, got %r" % (raw,),
+            code="invalid_loop",
+            param="loop",
+        )
+    return raw
+
+
+def _normalise_rig_meta(raw: Any) -> dict | None:
+    """Validate ``rig_meta`` against the A3.1 shape (design §5.5).
+
+    按 A3.1 形状校验 ``rig_meta``（设计 §5.5）。
+    ``None`` stays ``None``; a dict may carry ``expression_map`` /
+    ``bone_map`` as dicts and ``blendshape_names`` as a list of strings.
+    Anything else raises ``code="invalid_rig_meta"`` so a malformed
+    payload is a 400 instead of being stored verbatim.
+    ``None`` 原样保留；dict 内 ``expression_map`` / ``bone_map`` 必须是
+    dict、``blendshape_names`` 必须是字符串列表。其余结构抛
+    ``code="invalid_rig_meta"``，让错形状变成 400 而不是原样落盘。
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise CharacterError(
+            "rig_meta must be an object or null, got %r" % (raw,),
+            code="invalid_rig_meta",
+            param="rig_meta",
+        )
+    out = dict(raw)
+    for key in ("expression_map", "bone_map"):
+        if key in out:
+            value = out[key]
+            if not isinstance(value, dict) or any(
+                not isinstance(k, str) or not isinstance(v, str)
+                for k, v in value.items()
+            ):
+                raise CharacterError(
+                    "rig_meta.%s must be an object of string values" % key,
+                    code="invalid_rig_meta",
+                    param=key,
+                )
+    if "blendshape_names" in out:
+        names = out["blendshape_names"]
+        if not isinstance(names, list) or any(not isinstance(n, str) for n in names):
+            raise CharacterError(
+                "rig_meta.blendshape_names must be a list of strings",
+                code="invalid_rig_meta",
+                param="blendshape_names",
+            )
+    return out
+
+
+def _normalise_handwriting_status(raw: Any, *, default: str = "disabled") -> str:
+    """Validate the handwriting status; only ``disabled`` is accepted.
+
+    校验笔迹状态；本阶段只接受 ``disabled``（设计 §5.7）。
+    """
+    if raw is None:
+        return default
+    if not isinstance(raw, str) or raw not in ALLOWED_HANDWRITING_STATUSES:
+        raise CharacterError(
+            "handwriting status is limited to %s in this release, got %r"
+            % (sorted(ALLOWED_HANDWRITING_STATUSES), raw),
+            code="handwriting_disabled",
+            param="status",
+        )
+    return raw
+
+
+def _normalise_voice_engine(raw: Any, *, default: str = "tts_engine_v1") -> str:
+    """Validate the TTS engine name. 校验 TTS 引擎名。"""
+    if raw is None:
+        return default
+    if not isinstance(raw, str) or not raw.strip():
+        raise CharacterError(
+            "engine must be a non-empty string, got %r" % (raw,),
+            code="invalid_engine",
+            param="engine",
+        )
+    return raw.strip()
+
+
+def _normalise_params_json(raw: Any) -> Any:
+    """Accept engine params as an object, a JSON string, or null.
+
+    引擎参数接受对象、JSON 字符串或 null（规格列名为 ``params_json``）。
+    """
+    if raw is None or isinstance(raw, dict) or isinstance(raw, str):
+        return raw
+    raise CharacterError(
+        "params_json must be an object, a JSON string, or null, got %r" % (raw,),
+        code="invalid_params_json",
+        param="params_json",
+    )
+
+
+def _normalise_is_default(raw: Any) -> bool:
+    """Validate the default-voice flag as a boolean. 把默认语音标志校验为布尔。"""
+    if not isinstance(raw, bool):
+        raise CharacterError(
+            "is_default must be a boolean, got %r" % (raw,),
+            code="invalid_is_default",
+            param="is_default",
+        )
+    return raw
+
+
+def _persist_resource_bucket(db: Any, character_id: str, bucket: dict) -> None:
+    """Write a nested resource bucket back to its DictDB bucket.
+
+    把嵌套资源桶显式写回对应 DictDB 桶。
+    Mutating the nested dict only touches the in-process cache; an
+    explicit assignment is what reaches SQLite.  An emptied bucket drops
+    the top-level key instead of keeping an empty shell.
+
+    只改嵌套字典只动到进程内缓存，显式赋值才落到 SQLite。桶被清空时
+    删掉顶层键，不留空壳。
+    """
+    if bucket:
+        db[character_id] = bucket
+    else:
+        db.pop(character_id, None)
+
+
 # -------------------------------------------------------------------------
 # A3-01 Resource table CRUD helpers  A3-01 资源表增删改查辅助函数
 #
@@ -426,16 +689,24 @@ def create_model(character_id: str, payload: dict) -> dict:
     Accepts both the legacy fields (``model_url`` / ``format``) and the
     A3.1 spec fields (``kind`` / ``file_path`` / ``texture_paths`` /
     ``rig_meta`` / ``version`` / ``is_active``).  ``kind`` is validated
-    against :data:`VALID_MODEL_KINDS`; ``is_active`` defaults to 0 and
+    against :data:`VALID_MODEL_KINDS` and ``rig_meta`` against
+    :func:`_normalise_rig_meta`; ``is_active`` defaults to 0 and
     setting a model active clears the others.
+
+    同时接受旧版字段（``model_url`` / ``format``）与 A3.1 规格字段
+    （``kind`` / ``file_path`` / ``texture_paths`` / ``rig_meta`` /
+    ``version`` / ``is_active``）。``kind`` 按 :data:`VALID_MODEL_KINDS`
+    校验，``rig_meta`` 按 :func:`_normalise_rig_meta` 校验；
+    ``is_active`` 默认 0，激活一个模型会清掉同角色的其他激活项。
     """
-    mid = gen_character_id()  # reuse id generator 重用 ID 生成器
-    bucket = state.character_models.setdefault(character_id, {})
     kind = payload.get("kind", payload.get("format", "glb"))
     if kind not in VALID_MODEL_KINDS:
         raise ValueError(
             "kind must be one of %s, got %r" % (sorted(VALID_MODEL_KINDS), kind)
         )
+    rig_meta = _normalise_rig_meta(payload.get("rig_meta"))
+    mid = gen_character_id()  # reuse id generator 重用 ID 生成器
+    bucket = state.character_models.setdefault(character_id, {})
     is_active = bool(payload.get("is_active", False))
     if is_active:
         _clear_active_models(character_id)
@@ -449,7 +720,7 @@ def create_model(character_id: str, payload: dict) -> dict:
         "kind": kind,
         "file_path": payload.get("file_path", payload.get("model_url", "")),
         "texture_paths": list(payload.get("texture_paths", [])),
-        "rig_meta": payload.get("rig_meta"),
+        "rig_meta": rig_meta,
         "version": int(payload.get("version", 1) or 1),
         "is_active": 1 if is_active else 0,
         "tags": list(payload.get("tags", [])),
@@ -457,6 +728,9 @@ def create_model(character_id: str, payload: dict) -> dict:
         "updated_at": now_ts(),
     }
     bucket[mid] = record
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    state.character_models[character_id] = bucket
     return record
 
 
@@ -522,18 +796,29 @@ def get_generation_references(character_id: str) -> dict:
     * ``voice_ref`` — the default voice sample path.
     * ``texture`` — the active model's first texture path.
 
+    Cache-served references bump ``hit_count`` / ``last_hit_at`` on the
+    asset record (design §5.5) and are written back explicitly.
+
     All values are ``None`` when the character has no such asset, so
     callers can treat the dict as “inject what's present”.
+    由缓存提供的引用会更新资产记录上的 ``hit_count`` / ``last_hit_at``
+    （设计 §5.5）并显式写回。没有对应资产时值为 ``None``，调用方可按
+    「有就注入」处理。
     """
     pose_image = None
     texture = None
+    hits: list[str] = []
     cache = state.character_asset_cache.get(character_id, {}) or {}
-    for asset in cache.values():
+    for asset_key, asset in cache.items():
         kind = asset.get("asset_kind") or asset.get("kind")
         if kind == "pose_image" and pose_image is None:
             pose_image = asset.get("data") or asset.get("asset_ref")
+            if asset_key not in hits:
+                hits.append(asset_key)
         if kind == "texture" and texture is None:
             texture = asset.get("data") or asset.get("asset_ref")
+            if asset_key not in hits:
+                hits.append(asset_key)
 
     active_model = get_active_model(character_id)
     if pose_image is None and active_model:
@@ -544,6 +829,19 @@ def get_generation_references(character_id: str) -> dict:
         textures = active_model.get("texture_paths") or []
         if textures:
             texture = textures[0]
+
+    if hits:
+        # ``cache`` is the live nested dict; mutate then write back so
+        # the hit counters reach SQLite.
+        # ``cache`` 是活的嵌套字典；改完写回才把命中计数落到 SQLite。
+        stamp = now_ts()
+        for asset_key in hits:
+            asset = cache.get(asset_key)
+            if not isinstance(asset, dict):
+                continue
+            asset["hit_count"] = int(asset.get("hit_count", 0) or 0) + 1
+            asset["last_hit_at"] = stamp
+        state.character_asset_cache[character_id] = cache
 
     motions = list((state.character_motions.get(character_id, {}) or {}).values())
     motion_clip = None
@@ -579,19 +877,28 @@ def get_model(character_id: str, model_id: str) -> dict | None:
 
 
 def update_model(character_id: str, model_id: str, patch: dict) -> dict | None:
-    """Update a model record with patch fields. 用补丁字段更新模型记录。"""
+    """Update a model record with patch fields. 用补丁字段更新模型记录。
+
+    ``kind`` and ``rig_meta`` are validated before anything is written,
+    so a rejected patch leaves the record untouched (design §5.5).
+    ``kind`` 与 ``rig_meta`` 在写任何字段之前校验，被拒的补丁不会改动记录
+    （设计 §5.5）。
+    """
     bucket = state.character_models.get(character_id, {})
     record = bucket.get(model_id)
     if record is None:
         return None
-    for key in ("name", "model_url", "format", "tags", "kind", "file_path",
-                "texture_paths", "rig_meta", "version"):
-        if key in patch:
-            record[key] = patch[key]
     if "kind" in patch and patch["kind"] not in VALID_MODEL_KINDS:
         raise ValueError(
             "kind must be one of %s, got %r" % (sorted(VALID_MODEL_KINDS), patch["kind"])
         )
+    rig_meta = _normalise_rig_meta(patch["rig_meta"]) if "rig_meta" in patch else None
+    for key in ("name", "model_url", "format", "tags", "kind", "file_path",
+                "texture_paths", "version"):
+        if key in patch:
+            record[key] = patch[key]
+    if "rig_meta" in patch:
+        record["rig_meta"] = rig_meta
     if "is_active" in patch:
         if patch["is_active"]:
             _clear_active_models(character_id)
@@ -600,32 +907,160 @@ def update_model(character_id: str, model_id: str, patch: dict) -> dict | None:
             record["is_active"] = 0
     record["format"] = record.get("kind", record.get("format"))
     record["updated_at"] = now_ts()
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    bucket[model_id] = record
+    state.character_models[character_id] = bucket
     return record
+
+
+def probe_model_file(character_id: str, model_id: str) -> dict | None:
+    """Report whether a model's ``file_path`` exists on disk (design §5.5).
+
+    报告模型 ``file_path`` 在磁盘上是否存在（设计 §5.5）。
+    Creation deliberately does not check the file (it may not have been
+    written yet); the WebUI calls this probe to show “file missing”.
+    Relative paths resolve against ``storage.base_dir``; ``http(s)``
+    URLs are reported as ``remote`` with ``exists=None`` because they
+    cannot be stat'ed locally.
+
+    创建时刻意不校验文件（可能还没落盘）；WebUI 调用本探测提示「文件缺失」。
+    相对路径按 ``storage.base_dir`` 解析；``http(s)`` URL 无法本地 stat，
+    返回 ``remote=True``、``exists=None``。
+    """
+    record = get_model(character_id, model_id)
+    if record is None:
+        return None
+    raw_path = record.get("file_path") or record.get("model_url") or ""
+    info: dict[str, Any] = {
+        "character_id": character_id,
+        "model_id": model_id,
+        "file_path": raw_path,
+        "remote": False,
+        "exists": False,
+        "size": None,
+        "extension": None,
+    }
+    if isinstance(raw_path, str) and raw_path.startswith(("http://", "https://")):
+        info["remote"] = True
+        info["exists"] = None
+        suffix = _url_or_path_suffix(raw_path)
+        info["extension"] = f".{suffix}" if suffix else None
+        return info
+    if not raw_path:
+        return info
+    path = Path(str(raw_path)).expanduser()
+    if not path.is_absolute():
+        path = _storage_base_path() / path
+    info["extension"] = path.suffix.lower() or None
+    try:
+        if path.is_file():
+            info["exists"] = True
+            info["size"] = path.stat().st_size
+    except OSError:
+        # An unreadable parent directory is “cannot prove it exists”.
+        # 父目录不可读时只能算「无法证明存在」。
+        pass
+    return info
+
+
+def resolve_expressions(character_id: str, model_id: str) -> dict | None:
+    """Resolve business emotions to model expressions (design §5.5).
+
+    把业务情绪解析成模型表情名（设计 §5.5）。
+    Uses ``rig_meta.expression_map`` first; a business emotion missing
+    from the map falls back to a same-name VRM expression when one
+    exists, otherwise it is reported as unmapped so the WebUI can say
+    “this model lacks a shy expression”.
+
+    先查 ``rig_meta.expression_map``；缺项时按同名直连 VRM 标准表情，
+    同名也没有则列入 ``unmapped``，WebUI 据此提示「这个模型缺少 shy 表情」。
+    """
+    record = get_model(character_id, model_id)
+    if record is None:
+        return None
+    rig_meta = record.get("rig_meta")
+    expression_map: dict[str, str] = {}
+    if isinstance(rig_meta, dict) and isinstance(rig_meta.get("expression_map"), dict):
+        expression_map = {
+            str(k): str(v) for k, v in rig_meta["expression_map"].items()
+            if isinstance(k, str) and isinstance(v, str)
+        }
+    resolved: dict[str, str | None] = {}
+    sources: dict[str, str | None] = {}
+    unmapped: list[str] = []
+    for emotion in BUSINESS_EMOTIONS:
+        mapped = expression_map.get(emotion)
+        if isinstance(mapped, str) and mapped.strip():
+            resolved[emotion] = mapped
+            sources[emotion] = "rig_meta"
+        elif emotion in VRM_EXPRESSIONS:
+            resolved[emotion] = emotion
+            sources[emotion] = "same_name"
+        else:
+            resolved[emotion] = None
+            sources[emotion] = None
+            unmapped.append(emotion)
+    return {
+        "character_id": character_id,
+        "model_id": model_id,
+        "business_emotions": list(BUSINESS_EMOTIONS),
+        "expression_map": expression_map,
+        "resolved": resolved,
+        "sources": sources,
+        "unmapped": unmapped,
+        "vrm_expressions": sorted(VRM_EXPRESSIONS),
+    }
 
 
 def delete_model(character_id: str, model_id: str) -> bool:
     """Delete a model record by id. 通过 ID 删除模型记录。"""
     bucket = state.character_models.get(character_id, {})
-    return bucket.pop(model_id, None) is not None
+    removed = bucket.pop(model_id, None) is not None
+    if removed:
+        _persist_resource_bucket(state.character_models, character_id, bucket)
+    return removed
 
 
 # ---- character_motions -----------------------------------------------------
 
 def create_motion(character_id: str, payload: dict) -> dict:
-    """Create a new character motion record. 创建新的人物动作记录。"""
-    mid = gen_character_id()
-    bucket = state.character_motions.setdefault(character_id, {})
+    """Create a new character motion record. 创建新的人物动作记录。
+
+    Stores the A3.1 spec fields (design §5.5): ``format`` against
+    :data:`VALID_MOTION_FORMATS` (inferred from ``animation_ref`` when
+    omitted), ``duration_ms`` (integer ≥ 0), ``trigger_tags``
+    (non-empty strings such as ``emotion:happy`` / ``gesture:greeting``),
+    ``priority`` (integer, default 0) and ``loop`` (boolean).
+
+    保存 A3.1 规格字段（设计 §5.5）：``format`` 按
+    :data:`VALID_MOTION_FORMATS` 校验（省略时从 ``animation_ref`` 推断），
+    ``duration_ms``（≥ 0 的整数）、``trigger_tags``（``emotion:happy`` /
+    ``gesture:greeting`` 这类非空字符串）、``priority``（整数，默认 0）、
+    ``loop``（布尔）。非法值抛 :class:`CharacterError`。
+    """
+    animation_ref = payload.get("animation_ref", "")
     record = {
-        "id": mid,
+        "id": gen_character_id(),
         "character_id": character_id,
         "object": "character.motion",
         "name": payload.get("name", "Unnamed Motion"),
-        "animation_ref": payload.get("animation_ref", ""),
+        "animation_ref": animation_ref,
+        "format": _normalise_motion_format(payload.get("format"), animation_ref),
+        "duration_ms": _normalise_duration_ms(payload.get("duration_ms")),
+        "trigger_tags": _normalise_trigger_tags(payload.get("trigger_tags")),
+        "priority": _normalise_priority(payload.get("priority")),
+        "loop": _normalise_loop(payload.get("loop")),
         "tags": list(payload.get("tags", [])),
         "created_at": now_ts(),
         "updated_at": now_ts(),
     }
+    mid = record["id"]
+    bucket = state.character_motions.setdefault(character_id, {})
     bucket[mid] = record
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    state.character_motions[character_id] = bucket
     return record
 
 
@@ -642,22 +1077,55 @@ def get_motion(character_id: str, motion_id: str) -> dict | None:
 
 
 def update_motion(character_id: str, motion_id: str, patch: dict) -> dict | None:
-    """Update a motion record with patch fields. 用补丁字段更新动作记录。"""
+    """Update a motion record with patch fields. 用补丁字段更新动作记录。
+
+    Whitelist mirrors :func:`create_motion` (design §5.5).  Every field
+    is validated before anything is written, so a rejected patch leaves
+    the record untouched.
+
+    白名单与 :func:`create_motion` 一致（设计 §5.5）。所有字段在写入前校验，
+    被拒的补丁不会改动记录。
+    """
     bucket = state.character_motions.get(character_id, {})
     record = bucket.get(motion_id)
     if record is None:
         return None
-    for key in ("name", "animation_ref", "tags"):
-        if key in patch:
-            record[key] = patch[key]
+    normalised: dict[str, Any] = {}
+    if "name" in patch:
+        normalised["name"] = patch["name"]
+    if "animation_ref" in patch:
+        normalised["animation_ref"] = patch["animation_ref"]
+    if "tags" in patch:
+        normalised["tags"] = list(patch["tags"])
+    if "format" in patch:
+        normalised["format"] = _normalise_motion_format(
+            patch["format"],
+            patch.get("animation_ref", record.get("animation_ref")),
+        )
+    if "duration_ms" in patch:
+        normalised["duration_ms"] = _normalise_duration_ms(patch["duration_ms"])
+    if "trigger_tags" in patch:
+        normalised["trigger_tags"] = _normalise_trigger_tags(patch["trigger_tags"])
+    if "priority" in patch:
+        normalised["priority"] = _normalise_priority(patch["priority"])
+    if "loop" in patch:
+        normalised["loop"] = _normalise_loop(patch["loop"])
+    record.update(normalised)
     record["updated_at"] = now_ts()
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    bucket[motion_id] = record
+    state.character_motions[character_id] = bucket
     return record
 
 
 def delete_motion(character_id: str, motion_id: str) -> bool:
     """Delete a motion record by id. 通过 ID 删除动作记录。"""
     bucket = state.character_motions.get(character_id, {})
-    return bucket.pop(motion_id, None) is not None
+    removed = bucket.pop(motion_id, None) is not None
+    if removed:
+        _persist_resource_bucket(state.character_motions, character_id, bucket)
+    return removed
 
 
 # ---- character_voices ------------------------------------------------------
@@ -691,6 +1159,9 @@ def create_voice(character_id: str, payload: dict) -> dict:
         "updated_at": now_ts(),
     }
     bucket[vid] = record
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    state.character_voices[character_id] = bucket
     return record
 
 
@@ -707,41 +1178,109 @@ def get_voice(character_id: str, voice_id: str) -> dict | None:
 
 
 def update_voice(character_id: str, voice_id: str, patch: dict) -> dict | None:
-    """Update a voice record with patch fields. 用补丁字段更新语音记录。"""
+    """Update a voice record with patch fields. 用补丁字段更新语音记录。
+
+    Whitelist covers ``name`` / ``profile_ref`` / ``tags`` plus the
+    A3.1 spec fields ``engine`` / ``voice_ref_path`` / ``params_json`` /
+    ``is_default`` (design §5.6).  Setting ``is_default=True`` clears
+    the other voices' flag exactly like :func:`create_voice`.
+
+    白名单包含 ``name`` / ``profile_ref`` / ``tags`` 与 A3.1 规格字段
+    ``engine`` / ``voice_ref_path`` / ``params_json`` / ``is_default``
+    （设计 §5.6）。``is_default=True`` 会像 :func:`create_voice` 一样清掉
+    同角色其他语音的默认标志。
+    """
     bucket = state.character_voices.get(character_id, {})
     record = bucket.get(voice_id)
     if record is None:
         return None
-    for key in ("name", "profile_ref", "tags"):
-        if key in patch:
-            record[key] = patch[key]
+    normalised: dict[str, Any] = {}
+    if "name" in patch:
+        normalised["name"] = patch["name"]
+    # ``profile_ref`` and ``voice_ref_path`` are the legacy / spec names of
+    # the same reference: patch one and the other follows unless both are
+    # supplied explicitly.
+    # ``profile_ref`` 与 ``voice_ref_path`` 是同一引用的旧名 / 规格名：
+    # 只传其中一个时另一个跟着改；两个都显式给出时各按各的写。
+    if "voice_ref_path" in patch and "profile_ref" not in patch:
+        reference = _optional_str(patch["voice_ref_path"]) or ""
+        normalised["voice_ref_path"] = reference
+        normalised["profile_ref"] = reference
+    elif "profile_ref" in patch and "voice_ref_path" not in patch:
+        reference = _optional_str(patch["profile_ref"]) or ""
+        normalised["profile_ref"] = reference
+        normalised["voice_ref_path"] = reference
+    else:
+        if "profile_ref" in patch:
+            normalised["profile_ref"] = patch["profile_ref"]
+        if "voice_ref_path" in patch:
+            normalised["voice_ref_path"] = _optional_str(patch["voice_ref_path"]) or ""
+    if "tags" in patch:
+        normalised["tags"] = list(patch["tags"])
+    if "engine" in patch:
+        normalised["engine"] = _normalise_voice_engine(patch["engine"])
+    if "voice_ref_path" in patch:
+        normalised["voice_ref_path"] = _optional_str(patch["voice_ref_path"]) or ""
+    if "params_json" in patch:
+        normalised["params_json"] = _normalise_params_json(patch["params_json"])
+    if "is_default" in patch:
+        normalised["is_default"] = 1 if _normalise_is_default(patch["is_default"]) else 0
+    record.update(normalised)
+    if normalised.get("is_default"):
+        for other_id, other in bucket.items():
+            if other_id != voice_id:
+                other["is_default"] = 0
     record["updated_at"] = now_ts()
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    bucket[voice_id] = record
+    state.character_voices[character_id] = bucket
     return record
 
 
 def delete_voice(character_id: str, voice_id: str) -> bool:
     """Delete a voice record by id. 通过 ID 删除语音记录。"""
     bucket = state.character_voices.get(character_id, {})
-    return bucket.pop(voice_id, None) is not None
+    removed = bucket.pop(voice_id, None) is not None
+    if removed:
+        _persist_resource_bucket(state.character_voices, character_id, bucket)
+    return removed
 
 
 # ---- character_handwritings ------------------------------------------------
 
 def create_handwriting(character_id: str, payload: dict) -> dict:
-    """Create a new character handwriting record. 创建新的人物笔迹记录。"""
-    hid = gen_character_id()
-    bucket = state.character_handwritings.setdefault(character_id, {})
+    """Create a new character handwriting record. 创建新的人物笔迹记录。
+
+    Fields follow the A3.1 table (``sample_path`` / ``generated_path`` /
+    ``status``) while the feature stays closed: ``status`` is fixed to
+    ``disabled`` this release (design §5.7), anything else is rejected
+    with ``code="handwriting_disabled"``.
+
+    字段按 A3.1 表补齐（``sample_path`` / ``generated_path`` /
+    ``status``），但功能保持不开放：本版本 ``status`` 固定为 ``disabled``
+    （设计 §5.7），其他值抛 ``code="handwriting_disabled"``。
+    """
+    status = _normalise_handwriting_status(payload.get("status"))
     record = {
-        "id": hid,
+        "id": gen_character_id(),
         "character_id": character_id,
         "object": "character.handwriting",
         "name": payload.get("name", "Unnamed Handwriting"),
         "style_ref": payload.get("style_ref", ""),
+        "sample_path": _optional_str(payload.get("sample_path")) or "",
+        "generated_path": _optional_str(payload.get("generated_path")) or "",
+        "status": status,
         "tags": list(payload.get("tags", [])),
         "created_at": now_ts(),
         "updated_at": now_ts(),
     }
+    hid = record["id"]
+    bucket = state.character_handwritings.setdefault(character_id, {})
     bucket[hid] = record
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    state.character_handwritings[character_id] = bucket
     return record
 
 
@@ -758,22 +1297,48 @@ def get_handwriting(character_id: str, handwriting_id: str) -> dict | None:
 
 
 def update_handwriting(character_id: str, handwriting_id: str, patch: dict) -> dict | None:
-    """Update a handwriting record with patch fields. 用补丁字段更新笔迹记录。"""
+    """Update a handwriting record with patch fields. 用补丁字段更新笔迹记录。
+
+    ``sample_path`` / ``generated_path`` are writable; ``status`` is
+    validated against :data:`ALLOWED_HANDWRITING_STATUSES` so the record
+    can never leave ``disabled`` this release (design §5.7).
+    ``sample_path`` / ``generated_path`` 可写；``status`` 按
+    :data:`ALLOWED_HANDWRITING_STATUSES` 校验，本版本记录不可能离开
+    ``disabled``（设计 §5.7）。
+    """
     bucket = state.character_handwritings.get(character_id, {})
     record = bucket.get(handwriting_id)
     if record is None:
         return None
-    for key in ("name", "style_ref", "tags"):
-        if key in patch:
-            record[key] = patch[key]
+    normalised: dict[str, Any] = {}
+    if "name" in patch:
+        normalised["name"] = patch["name"]
+    if "style_ref" in patch:
+        normalised["style_ref"] = patch["style_ref"]
+    if "tags" in patch:
+        normalised["tags"] = list(patch["tags"])
+    if "sample_path" in patch:
+        normalised["sample_path"] = _optional_str(patch["sample_path"]) or ""
+    if "generated_path" in patch:
+        normalised["generated_path"] = _optional_str(patch["generated_path"]) or ""
+    if "status" in patch:
+        normalised["status"] = _normalise_handwriting_status(patch["status"])
+    record.update(normalised)
     record["updated_at"] = now_ts()
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    bucket[handwriting_id] = record
+    state.character_handwritings[character_id] = bucket
     return record
 
 
 def delete_handwriting(character_id: str, handwriting_id: str) -> bool:
     """Delete a handwriting record by id. 通过 ID 删除笔迹记录。"""
     bucket = state.character_handwritings.get(character_id, {})
-    return bucket.pop(handwriting_id, None) is not None
+    removed = bucket.pop(handwriting_id, None) is not None
+    if removed:
+        _persist_resource_bucket(state.character_handwritings, character_id, bucket)
+    return removed
 
 
 # ---- character_styles ------------------------------------------------------
@@ -793,6 +1358,7 @@ def create_style(character_id: str, payload: dict) -> dict:
         "updated_at": now_ts(),
     }
     bucket[sid] = record
+    state.character_styles[character_id] = bucket
     return record
 
 
@@ -818,29 +1384,54 @@ def update_style(character_id: str, style_id: str, patch: dict) -> dict | None:
         if key in patch:
             record[key] = patch[key]
     record["updated_at"] = now_ts()
+    bucket[style_id] = record
+    state.character_styles[character_id] = bucket
     return record
 
 
 def delete_style(character_id: str, style_id: str) -> bool:
     """Delete a style record by id. 通过 ID 删除风格记录。"""
     bucket = state.character_styles.get(character_id, {})
-    return bucket.pop(style_id, None) is not None
+    removed = bucket.pop(style_id, None) is not None
+    if removed:
+        _persist_resource_bucket(state.character_styles, character_id, bucket)
+    return removed
 
 
 # ---- character_asset_cache -------------------------------------------------
 
 def set_asset_cache(character_id: str, asset_key: str, payload: dict) -> dict:
-    """Set a cached asset value. 设置缓存的资产值。"""
+    """Set a cached asset value. 设置缓存的资产值。
+
+    The record carries the spec's ``asset_kind`` / ``asset_ref`` /
+    ``hit_count`` / ``last_hit_at`` columns (design §5.5).  ``asset_kind``
+    is normalised from either ``asset_kind`` or the legacy ``kind`` key
+    so :func:`get_generation_references` no longer misses it; hit
+    counters survive a refresh of the same key.
+    记录带规格的 ``asset_kind`` / ``asset_ref`` / ``hit_count`` /
+    ``last_hit_at`` 列（设计 §5.5）。``asset_kind`` 由 ``asset_kind`` 或旧版
+    ``kind`` 键归一写入，:func:`get_generation_references` 因此不再漏读；
+    同一键刷新时命中计数保留。
+    """
     bucket = state.character_asset_cache.setdefault(character_id, {})
+    existing = bucket.get(asset_key) or {}
     record = {
         "character_id": character_id,
         "asset_key": asset_key,
         "object": "character.asset_cache",
-        "data": payload.get("data"),
+        "asset_kind": payload.get("asset_kind", payload.get("kind")),
+        "asset_ref": payload.get("asset_ref", payload.get("data")),
+        "data": payload.get("data", payload.get("asset_ref")),
         "mime_type": payload.get("mime_type", ""),
+        "size_bytes": payload.get("size_bytes"),
+        "hit_count": int(existing.get("hit_count", 0) or 0),
+        "last_hit_at": existing.get("last_hit_at"),
         "cached_at": now_ts(),
     }
     bucket[asset_key] = record
+    # DictDB: explicit write-back is what reaches SQLite.
+    # DictDB：显式写回才落到 SQLite。
+    state.character_asset_cache[character_id] = bucket
     return record
 
 
@@ -859,7 +1450,10 @@ def list_asset_cache(character_id: str) -> list[dict]:
 def delete_asset_cache(character_id: str, asset_key: str) -> bool:
     """Delete a cached asset by key. 通过键删除缓存的资产。"""
     bucket = state.character_asset_cache.get(character_id, {})
-    return bucket.pop(asset_key, None) is not None
+    removed = bucket.pop(asset_key, None) is not None
+    if removed:
+        _persist_resource_bucket(state.character_asset_cache, character_id, bucket)
+    return removed
 
 
 def clear_asset_cache(character_id: str) -> int:
@@ -886,4 +1480,10 @@ __all__ = [
     "create_handwriting", "list_handwritings", "get_handwriting", "update_handwriting", "delete_handwriting",
     "create_style", "list_styles", "get_style", "update_style", "delete_style",
     "set_asset_cache", "get_asset_cache", "list_asset_cache", "delete_asset_cache", "clear_asset_cache",
+    # §5.5 / §5.6 / §5.7 validation + inspection helpers
+    "VALID_MOTION_FORMATS",
+    "BUSINESS_EMOTIONS",
+    "VRM_EXPRESSIONS",
+    "ALLOWED_HANDWRITING_STATUSES",
+    "probe_model_file", "resolve_expressions",
 ]
