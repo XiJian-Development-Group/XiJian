@@ -31,17 +31,21 @@ public final class Installer {
     public let payload: URL
     public let useLaunchctl: Bool
     public var log: (String) -> Void
+    /// (进度 0…1, 当前步骤)
+    public var progress: (Double, String) -> Void
 
     public init(
         paths: InstallPaths,
         payload: URL,
         useLaunchctl: Bool = true,
-        log: @escaping (String) -> Void = { _ in }
+        log: @escaping (String) -> Void = { _ in },
+        progress: @escaping (Double, String) -> Void = { _, _ in }
     ) {
         self.paths = paths
         self.payload = payload
         self.useLaunchctl = useLaunchctl
         self.log = log
+        self.progress = progress
     }
 
     // MARK: - 校验
@@ -85,22 +89,34 @@ public final class Installer {
 
     public func install() throws {
         let fileManager = FileManager.default
+        progress(0.0, "校验安装包")
+        log("校验安装包")
         try validatePayload()
 
         let hadPreviousInstall = fileManager.fileExists(atPath: paths.coreBinary.path)
+        progress(0.04, "停止正在运行的旧版本")
+        log("停止正在运行的旧版本")
         try stopServices()
 
         for directory in [paths.support, paths.core, paths.tmp, paths.logs, paths.launchAgents, paths.applications, paths.binDirectory] {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
 
+        progress(0.10, "备份旧版本")
         let backup = try backupProgramFiles()
         log(backup.map { "旧版本已备份到 \($0.path)" } ?? "没有旧版本需要备份")
 
         do {
+            progress(0.20, "复制 Core")
+            log("复制 Core（约 \(payloadSizeMB()) MB）")
             try copyProgramFiles()
+            progress(0.62, "安装 Agent 与快捷入口")
+            log("安装 Agent 与快捷入口")
             try copyApps()
+            removeLegacyAgent()
+            progress(0.72, "写入命令行入口")
             try writeShim()
+            progress(0.78, "写入 launchd 配置")
             try writePlists()
         } catch {
             log("写入失败，回滚到旧版本")
@@ -109,17 +125,34 @@ public final class Installer {
         }
 
         if useLaunchctl {
-            _ = Launchd.bootstrap(plist: paths.corePlist, useLaunchctl: true)
-            _ = Launchd.bootstrap(plist: paths.agentPlist, useLaunchctl: true)
+            progress(0.84, "启动 Core 与 Agent")
+            log("向 launchd 注册并启动")
+            let coreStarted = Launchd.bootstrap(plist: paths.corePlist, useLaunchctl: true)
+            let agentStarted = Launchd.bootstrap(plist: paths.agentPlist, useLaunchctl: true)
+            if !coreStarted { log("注意：launchd 没有接受 Core，稍后查看 \(paths.logs.path)") }
+            if !agentStarted { log("注意：launchd 没有接受 Agent") }
             try waitForCore()
         }
 
+        progress(1.0, "完成")
         log("安装完成")
+    }
+
+    func payloadSizeMB() -> Int {
+        let result = Shell.run("/usr/bin/du", ["-sm", payload.appendingPathComponent("core").path])
+        return Int(result.output.split(separator: "\t").first ?? "0") ?? 0
+    }
+
+    func removeLegacyAgent() {
+        let legacy = paths.legacyAgentApp
+        guard FileManager.default.fileExists(atPath: legacy.path) else { return }
+        log("清理旧位置的 Agent：\(legacy.path)")
+        try? FileManager.default.removeItem(at: legacy)
     }
 
     func backupProgramFiles() throws -> URL? {
         let fileManager = FileManager.default
-        let existing = paths.programNames.filter {
+        let existing = paths.backupNames.filter {
             fileManager.fileExists(atPath: paths.core.appendingPathComponent($0).path)
         }
         guard !existing.isEmpty else { return nil }
@@ -140,8 +173,8 @@ public final class Installer {
 
     func rollback(from backup: URL?, hadPreviousInstall: Bool) throws {
         let fileManager = FileManager.default
-        // 先清掉写了一半的新文件
-        for name in paths.programNames {
+        // 先清掉写了一半的新文件（含 Agent）
+        for name in paths.backupNames {
             let url = paths.core.appendingPathComponent(name)
             try? fileManager.removeItem(at: url)
         }
@@ -163,6 +196,8 @@ public final class Installer {
             let source = payload.appendingPathComponent("core/\(name)")
             let destination = paths.core.appendingPathComponent(name)
             try? fileManager.removeItem(at: destination)
+            // ditto 处理大量小文件比 FileManager 逐个复制快得多。
+            if Shell.ditto(source, destination) { continue }
             do {
                 try fileManager.copyItem(at: source, to: destination)
             } catch {
@@ -180,6 +215,7 @@ public final class Installer {
         ]
         for (source, destination) in pairs {
             try? fileManager.removeItem(at: destination)
+            if Shell.ditto(payload.appendingPathComponent(source), destination) { continue }
             do {
                 try fileManager.copyItem(at: payload.appendingPathComponent(source), to: destination)
             } catch {
@@ -203,12 +239,18 @@ public final class Installer {
         try Launchd.agentPlist(paths: paths).write(to: paths.agentPlist, atomically: true, encoding: .utf8)
     }
 
-    func waitForCore(timeout: TimeInterval = 30) throws {
+    func waitForCore(timeout: TimeInterval = 20) throws {
         let deadline = Date().addingTimeInterval(timeout)
+        var lastLogged = -1
         while Date() < deadline {
             if let port = corePortFromDiscovery(), Shell.healthCheck(port: port) {
                 log("Core 已在端口 \(port) 响应")
                 return
+            }
+            let elapsed = Int(Date().timeIntervalSince(deadline.addingTimeInterval(-timeout)))
+            if elapsed != lastLogged {
+                lastLogged = elapsed
+                log("等待 Core 启动… \(elapsed) 秒")
             }
             Thread.sleep(forTimeInterval: 0.5)
         }
@@ -237,6 +279,7 @@ public final class Installer {
             try? fileManager.removeItem(at: plist)
         }
         try? fileManager.removeItem(at: paths.agentApp)
+        try? fileManager.removeItem(at: paths.legacyAgentApp)
         try? fileManager.removeItem(at: paths.launcherApp)
         try? fileManager.removeItem(at: paths.cliShim)
 

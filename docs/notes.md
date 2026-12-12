@@ -1895,3 +1895,14 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - 原来的渲染器只处理粗体、行内代码和围栏代码，标题、列表、表格、引用、链接全部原样显示。现在拆到 `webui/assets/markdown.js`：标题（h1–h4）、有序/无序列表、引用、表格、分隔线、链接、斜体、删除线、围栏代码都渲染；先转义再拼标签，链接只放行 http/https/mailto。
 - 回归测试 `webui/tests/markdown.test.mjs`，跑法 `node --test webui/tests`，7 条全过；另用 Playwright 把「DeepSeek 自我介绍」那段原文塞进对话，断言 3 个 h2、7 个 li、表格、引用、链接、代码块、分隔线都在，正文里没有残留的 `## `。
 - v2.0.0 已发布后才发现这个问题，按规矩开 v2.0.1 新 tag 重新发，没有复用旧 tag。
+
+### 安装器与 WebUI 设置补全（v2.0.2）
+
+- 安装器窗口加了主菜单，「隙间安装器 → 退出」支持 ⌘Q，另外补了编辑菜单让输入框的 ⌘C/⌘V 正常。
+- 安装过程改成可观察：`InstallerCore.Installer` 增加 `progress` 回调，窗口显示确定进度条与「步骤 · 百分比」；每一步都写日志；复制改用 `ditto`，比 FileManager 逐个复制快；等 Core 启动时每秒打一行，超时从 30 秒降到 20 秒。
+- Agent 的位置从 `~/Applications/隙间 Agent.app` 挪到 `Core/Agent.app`，launchd plist 跟着改；安装时自动删掉旧位置的 Agent。备份清单多算一个 `Agent.app`，回滚时一起还原。
+- 新增 `GET/PATCH /v1/xijian/config`：只开放白名单键（端口、默认生成长度与上下文、GGUF 线程/层数、功能开关、快照压缩、过载监控）。类型与范围都在服务端校验；值没变不写文件；真要写时先留一份 `config.toml.bak`（重写会丢掉 TOML 注释），用临时文件 + `os.replace` 落盘。
+- 设置页新增「Core 配置」一组，字段与提示由接口返回；带「修改后需要重启 Core」的项单独标注。帮助入口在设置页底部。
+- 新增 `webui/help.html`：启动方式、每个页面的操作、命令行、数据与日志位置、常见问题（Core 没运行、端口占用、模型 404、Agent 权限、安装失败、回滚、缓存）。路由 `/help.html` 与会话无关，直接可看。
+
+**验证**：Core 新增 `test_xijian_config.py` 9 条（读取、写回保留 models、类型/范围校验、同值不写、备份文件、空补丁、未知字段）；`test_webui.py` 增加 help 页 200。安装器 Swift 测试 7 条（含 Agent 必须落在 Core 内、旧位置被清掉、plist 指向新路径）。Playwright 实跑设置页：读到端口 18500、改最大生成长度保存成功、接口回读到 2048、帮助页从按钮打开且包含「常见问题」，控制台零报错。Core 全量 2456 passed。

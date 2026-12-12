@@ -66,6 +66,7 @@ _OPTIONAL_ROUTE_MODULES: tuple[str, ...] = (
     "xijian_api.routes.xijian_memory",
     "xijian_api.routes.xijian_sessions",
     "xijian_api.routes.xijian_settings",
+    "xijian_api.routes.xijian_config",
     "xijian_api.routes.xijian_resources",
     "xijian_api.routes.xijian_generation",
     "xijian_api.routes.xijian_overload",

@@ -40,7 +40,11 @@ public struct InstallPaths {
     public var coreBinary: URL { core.appendingPathComponent("xijian-api") }
     public var coreInternal: URL { core.appendingPathComponent("_internal", isDirectory: true) }
     public var coreWebUI: URL { core.appendingPathComponent("webui", isDirectory: true) }
-    public var agentApp: URL { applications.appendingPathComponent("隙间 Agent.app", isDirectory: true) }
+    /// Agent 跟着 Core 放在同一个目录，不往「应用程序」里塞。
+    public var agentApp: URL { core.appendingPathComponent("Agent.app", isDirectory: true) }
+
+    /// 旧版本把 Agent 装在 ~/Applications，升级时清掉。
+    public var legacyAgentApp: URL { applications.appendingPathComponent("隙间 Agent.app", isDirectory: true) }
     public var launcherApp: URL { applications.appendingPathComponent("隙间.app", isDirectory: true) }
     public var cliShim: URL { binDirectory.appendingPathComponent("xijian") }
 
@@ -61,5 +65,10 @@ public struct InstallPaths {
     /// 程序文件：这些在覆盖更新时替换，旧版本先备份。
     public var programNames: [String] {
         ["xijian-api", "_internal", "webui"]
+    }
+
+    /// 备份时多算一个 Agent；它由 copyApps 单独搬运，不在 programNames 里。
+    public var backupNames: [String] {
+        programNames + ["Agent.app"]
     }
 }

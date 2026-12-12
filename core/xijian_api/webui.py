@@ -139,7 +139,13 @@ def reset_for_testing() -> None:
 #: Paths that may be served without any credential: the shell itself and
 #: its assets contain no user data.
 #: 不需要任何凭据即可访问的路径：外壳本身与静态资源不含用户数据。
-_PUBLIC_PATHS = {"/", "/favicon.ico", "/manifest.webmanifest", "/apple-touch-icon.png"}
+_PUBLIC_PATHS = {
+    "/",
+    "/favicon.ico",
+    "/manifest.webmanifest",
+    "/apple-touch-icon.png",
+    "/help.html",
+}
 _PUBLIC_PREFIXES = ("/assets/",)
 
 
@@ -261,6 +267,17 @@ def wants_html() -> bool:
     """
     raw = request.headers.get("Accept", "")
     return "text/html" in raw and "application/json" not in raw
+
+
+@webui_bp.get("/help.html")
+def help_page() -> Response:
+    """使用文档。静态页，不依赖会话。"""
+    root = webui_dir()
+    if root is None or not (root / "help.html").exists():
+        return Response("使用文档缺失", status=404, mimetype="text/plain; charset=utf-8")
+    response = make_response(send_from_directory(root, "help.html", conditional=True))
+    response.headers.update(_NO_STORE)
+    return response
 
 
 @webui_bp.get("/assets/<path:relative>")

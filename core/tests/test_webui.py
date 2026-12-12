@@ -34,6 +34,13 @@ def test_assets_are_served_without_credentials(client):
     assert "--accent" in response.get_data(as_text=True)
 
 
+def test_help_page_is_served_without_credentials(client):
+    response = client.get("/help.html")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["Content-Type"]
+    assert "隙间使用文档" in response.get_data(as_text=True)
+
+
 def test_asset_traversal_is_blocked(client):
     for path in ("/assets/../xijian_api/auth.py", "/assets/../../setup.py"):
         response = client.get(path)

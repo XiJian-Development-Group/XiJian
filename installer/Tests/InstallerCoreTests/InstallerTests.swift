@@ -65,6 +65,21 @@ final class InstallerTests: XCTestCase {
         XCTAssertEqual(status.coreVersion, "9.9.9")
     }
 
+    func testAgentLivesInsideCore() throws {
+        let fileManager = FileManager.default
+        let legacy = InstallPaths(root: root).applications.appendingPathComponent("隙间 Agent.app")
+        try fileManager.createDirectory(at: legacy, withIntermediateDirectories: true)
+
+        try installer().install()
+
+        let paths = InstallPaths(root: root)
+        XCTAssertTrue(fileManager.fileExists(atPath: paths.agentApp.path))
+        XCTAssertEqual(paths.agentApp.deletingLastPathComponent().lastPathComponent, "Core")
+        XCTAssertFalse(fileManager.fileExists(atPath: legacy.path))
+        let plist = try String(contentsOf: paths.agentPlist, encoding: .utf8)
+        XCTAssertTrue(plist.contains(paths.agentApp.path))
+    }
+
     func testInstallPreservesUserData() throws {
         let paths = InstallPaths(root: root)
         let fileManager = FileManager.default

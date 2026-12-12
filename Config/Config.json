@@ -44,7 +44,7 @@
   },
   "Version": {
     "Main": "v0.0.1-Beta",
-    "CoreApi": "v2.0.1",
+    "CoreApi": "v2.0.2",
     "DevKit": "v1.6.2",
     "macOSUIApp": "1.3.2",
     "iOSUIApp": "Unavailable",

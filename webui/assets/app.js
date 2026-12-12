@@ -34,6 +34,7 @@ const state = {
   backends: [],
   pets: [],
   wallpapers: [],
+  coreConfig: null,
   currentCharacterID: null,
   conversations: [],
   activeConversationID: null,
@@ -537,13 +538,110 @@ async function addWallpaper() {
   }
 }
 
-function renderSettings() {
+async function renderSettings() {
   $("#settingsURL").textContent = location.origin;
   $("#settingsVersion").textContent = state.version ? `v${state.version}` : "—";
   const activeModel = $("#modelSelect").selectedOptions[0]?.textContent ?? "";
   $("#settingsModel").textContent = activeModel || "—";
   renderBackendSettings();
   renderModelSettings();
+  await loadCoreConfig();
+  renderCoreSettings();
+}
+
+async function loadCoreConfig() {
+  try {
+    state.coreConfig = await api.config.get();
+  } catch {
+    state.coreConfig = null;
+  }
+}
+
+function renderCoreSettings() {
+  const box = $("#settingsCore");
+  box.textContent = "";
+  box.append(groupTitle("Core 配置"));
+  const config = state.coreConfig;
+  if (!config) {
+    const empty = document.createElement("p");
+    empty.className = "prose";
+    empty.textContent = "读不到 config.toml。确认 Core 是以安装版运行，或检查数据目录里的配置文件。";
+    box.append(empty);
+    return;
+  }
+
+  const hint = document.createElement("p");
+  hint.className = "prose";
+  hint.textContent = `配置文件：${config.path}`;
+  box.append(hint);
+
+  for (const [key, spec] of Object.entries(config.fields)) {
+    const value = config.values[key];
+    const field = document.createElement("div");
+    field.className = "field";
+    const label = document.createElement("label");
+    label.textContent = spec.label || key;
+    field.append(label);
+
+    let input;
+    if (spec.type === "enum" || spec.type === "bool") {
+      input = document.createElement("select");
+      input.className = "text-input";
+      const options = spec.type === "bool" ? [
+        { value: "true", text: "开启" },
+        { value: "false", text: "关闭" },
+      ] : spec.values.map((item) => ({ value: item, text: item }));
+      for (const option of options) {
+        const node = document.createElement("option");
+        node.value = option.value;
+        node.textContent = option.text;
+        input.append(node);
+      }
+      input.value = spec.type === "bool" ? String(Boolean(value)) : String(value ?? options[0].value);
+    } else {
+      input = document.createElement("input");
+      input.className = "text-input";
+      input.type = "number";
+      if (spec.min !== undefined) input.min = spec.min;
+      if (spec.max !== undefined) input.max = spec.max;
+      input.value = value ?? "";
+    }
+    input.dataset.key = key;
+    if (spec.restart) {
+      const note = document.createElement("span");
+      note.className = "field-note";
+      note.textContent = "修改后需要重启 Core";
+      field.append(input, note);
+    } else {
+      field.append(input);
+    }
+    box.append(field);
+  }
+
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "button primary";
+  save.textContent = "保存配置";
+  save.addEventListener("click", saveCoreConfig);
+  box.append(save);
+}
+
+async function saveCoreConfig() {
+  if (!state.coreConfig) return;
+  const values = {};
+  for (const input of $("#settingsCore").querySelectorAll("[data-key]")) {
+    const key = input.dataset.key;
+    const spec = state.coreConfig.fields[key];
+    values[key] = spec.type === "bool" ? input.value === "true" : input.value;
+  }
+  try {
+    const result = await api.config.patch(values);
+    state.coreConfig = { ...state.coreConfig, values: result.values };
+    toast(result.restart_required ? "配置已保存，重启 Core 后生效" : "配置已保存");
+    renderCoreSettings();
+  } catch (error) {
+    toast(`保存失败：${error.message}`, "error");
+  }
 }
 
 function settingsRow(title, subtitle, actions) {
@@ -954,6 +1052,7 @@ function setStatus(ok, text) {
 async function boot() {
   loadConversations();
   $("#addPetButton").addEventListener("click", addPet);
+  $("#openHelpButton").addEventListener("click", () => window.open("/help.html", "_blank"));
   $("#addWallpaperButton").addEventListener("click", addWallpaper);
 
   try {

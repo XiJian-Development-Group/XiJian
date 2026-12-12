@@ -1,6 +1,6 @@
 [project]
 name = "xijian-api"
-version = "2.0.1"
+version = "2.0.2"
 description = "隙间 (XiJian) local Flask API server — core skeleton."
 requires-python = ">=3.11"
 dependencies = [

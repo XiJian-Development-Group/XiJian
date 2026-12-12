@@ -47,6 +47,10 @@ export const api = {
     update: (id, body) => request(`/v1/xijian/backends/${id}`, { method: "PATCH", body: jsonBody(body) }),
     remove: (id) => request(`/v1/xijian/backends/${id}`, { method: "DELETE" }),
   },
+  config: {
+    get: () => request("/v1/xijian/config"),
+    patch: (values) => request("/v1/xijian/config", { method: "PATCH", body: jsonBody({ values }) }),
+  },
   desktop: {
     pets: {
       list: () => request("/v1/xijian/desktop/pets"),

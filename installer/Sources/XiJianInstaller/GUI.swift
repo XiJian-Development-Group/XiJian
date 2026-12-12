@@ -22,6 +22,7 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMenu()
         buildWindow()
         refreshStatus()
         window.makeKeyAndOrderFront(nil)
@@ -29,6 +30,41 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    private func buildMenu() {
+        let mainMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+
+        let appMenu = NSMenu()
+        let about = NSMenuItem(
+            title: "关于隙间安装器",
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: ""
+        )
+        about.target = NSApp
+        appMenu.addItem(about)
+        appMenu.addItem(.separator())
+        let quit = NSMenuItem(
+            title: "退出隙间安装器",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        quit.target = NSApp
+        appMenu.addItem(quit)
+        appMenuItem.submenu = appMenu
+
+        // 编辑菜单让输入框里的 ⌘C/⌘V 正常工作。
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
 
     private func buildWindow() {
         window = NSWindow(
@@ -56,8 +92,12 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         }
 
         spinner = NSProgressIndicator()
-        spinner.style = .spinning
-        spinner.isDisplayedWhenStopped = false
+        spinner.style = .bar
+        spinner.isIndeterminate = false
+        spinner.minValue = 0
+        spinner.maxValue = 1
+        spinner.doubleValue = 0
+        spinner.isHidden = true
         spinner.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(spinner)
 
@@ -118,13 +158,27 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         installButton.isEnabled = !busy
         uninstallButton.isEnabled = !busy
         openButton.isEnabled = !busy
-        busy ? spinner.startAnimation(nil) : spinner.stopAnimation(nil)
+        spinner.isHidden = !busy
+        if busy { spinner.doubleValue = 0 }
+    }
+
+    private func reportProgress(_ value: Double, _ step: String) {
+        DispatchQueue.main.async {
+            self.spinner.doubleValue = value
+            self.statusLabel.stringValue = "\(step) · \(Int(value * 100))%"
+        }
     }
 
     @objc private func installTapped() {
         setBusy(true)
         appendLog("—— 开始安装 ——")
-        let installer = Installer(paths: paths, payload: payload, useLaunchctl: true, log: { [weak self] in self?.appendLog($0) })
+        let installer = Installer(
+            paths: paths,
+            payload: payload,
+            useLaunchctl: true,
+            log: { [weak self] in self?.appendLog($0) },
+            progress: { [weak self] value, step in self?.reportProgress(value, step) }
+        )
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try installer.installWithRetry()

@@ -41,6 +41,12 @@ public enum Shell {
         return ok
     }
 
+    /// 用 ditto 复制目录或文件（处理大量小文件比 FileManager 快）。
+    public static func ditto(_ source: URL, _ destination: URL) -> Bool {
+        let result = run("/usr/bin/ditto", [source.path, destination.path])
+        return result.status == 0
+    }
+
     public static func readJSON(_ url: URL) -> [String: Any]? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
