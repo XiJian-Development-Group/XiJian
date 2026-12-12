@@ -10,7 +10,7 @@ external callers (entry points, tests).
 
 from __future__ import annotations
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 from xijian_api.app import create_app, main
 

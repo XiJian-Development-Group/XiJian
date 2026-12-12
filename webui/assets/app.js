@@ -3,6 +3,7 @@
 
 import { api, streamChat } from "./api.js";
 import { connectRealtime } from "./realtime.js";
+import { renderMarkdown } from "./markdown.js";
 import {
   confirmSheet,
   openForm,
@@ -237,36 +238,6 @@ function syncCharacterSelect() {
 // ---------------------------------------------------------------------------
 // 渲染：消息
 // ---------------------------------------------------------------------------
-
-function escapeHTML(text) {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-/** 只支持段落、行内代码、围栏代码和粗体，够用且不会注入 HTML。 */
-function renderMarkdown(text) {
-  const blocks = String(text).split(/```/);
-  return blocks
-    .map((block, index) => {
-      if (index % 2 === 1) {
-        return `<pre><code>${escapeHTML(block.replace(/^\w*\n/, ""))}</code></pre>`;
-      }
-      return block
-        .split(/\n{2,}/)
-        .map((paragraph) => {
-          if (!paragraph.trim()) return "";
-          const inline = escapeHTML(paragraph)
-            .replace(/`([^`]+)`/g, "<code>$1</code>")
-            .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-            .replace(/\n/g, "<br>");
-          return `<p>${inline}</p>`;
-        })
-        .join("");
-    })
-    .join("");
-}
 
 function messageNode(role, text, character) {
   const template = $("#messageTemplate");

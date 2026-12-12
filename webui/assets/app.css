@@ -363,12 +363,46 @@ textarea:focus-visible,
 }
 
 .bubble-text {
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .bubble-text p { margin: 0 0 8px; }
 .bubble-text p:last-child { margin-bottom: 0; }
+
+.bubble-text h1,
+.bubble-text h2,
+.bubble-text h3,
+.bubble-text h4 { margin: 12px 0 6px; line-height: 1.35; font-weight: 600; }
+.bubble-text h1 { font-size: 18px; }
+.bubble-text h2 { font-size: 16.5px; }
+.bubble-text h3 { font-size: 15px; }
+.bubble-text h4 { font-size: 13.5px; }
+.bubble-text > :first-child { margin-top: 0; }
+
+.bubble-text ul,
+.bubble-text ol { margin: 4px 0 8px; padding-left: 22px; }
+.bubble-text li { margin: 2px 0; }
+.bubble-text li > p { margin: 0; }
+
+.bubble-text blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.bubble-text hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+
+.bubble-text a { color: var(--accent); text-decoration: none; }
+.bubble-text a:hover { text-decoration: underline; }
+
+.bubble-text table { border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.bubble-text th,
+.bubble-text td { border: 1px solid var(--border); padding: 4px 9px; text-align: left; vertical-align: top; }
+.bubble-text th { background: var(--hover); font-weight: 600; }
+
+.bubble-text del { color: var(--text-tertiary); }
 
 .message.assistant .bubble-text code,
 .message.assistant .bubble-text pre {
