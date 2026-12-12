@@ -75,6 +75,7 @@ from xijian_api.errors import ApiError
 from xijian_api.errors import BackendError as ApiBackendError
 from xijian_api.stubs import citations as citations_stub
 from xijian_api.stubs import memory as memory_stub
+from xijian_api.stubs import memory_writer as memory_writer_stub
 from xijian_api.stubs import safety as safety_stub
 from xijian_api.stubs import safety_ai as safety_ai_stub
 from xijian_api.utils.ids import gen_chat_id
@@ -681,6 +682,284 @@ def _inject_character_layer(messages: list[dict], character_id: str) -> list[dic
     return _inject_dialogue_style(out, character_id)
 
 
+# ---------------------------------------------------------------------------
+# Unified context budget (design §3.9)
+# ---------------------------------------------------------------------------
+#
+# 设计 §3.9 的统一上下文预算。系统的上下文装载原来只有记忆块有预算，角色块与
+# 世界块硬拼在 system 里，窗口小的时候会把回复空间挤掉。这里给三条管线（工具 /
+# 召回 / 普通）一个共用的分配器：系统块 ≤60%、历史消息 ≤30%、留 10% 给回复。
+# The single budget splitter shared by the tools, recall and plain pipelines.
+
+#: 系统块（角色 + 世界 + 记忆 + 风格）最多占窗口的 60%（设计 §3.9）。
+#: Maximum share of the window the system block may take.
+_CONTEXT_SYSTEM_RATIO = 0.60
+
+#: 历史消息最多占窗口的 30%（设计 §3.9）。
+#: Maximum share of the window the message history may take.
+_CONTEXT_HISTORY_RATIO = 0.30
+
+#: 预算裁剪时追加在文本末尾的标记。
+#: Appended to a block that had to be cut to fit the budget.
+_CONTEXT_TRUNCATION_MARKER = "\n…（已按上下文预算截断）"
+
+
+def _resolve_model_context_length(model: str | None) -> int | None:
+    """Return the registered model's ``context_length`` (or ``None``).
+
+    返回已注册模型的 ``context_length``；模型未注册或未声明时返回 ``None``。
+    """
+    if not model:
+        return None
+    config = _resolve_config()
+    if config is None:
+        return None
+    try:
+        entries = config.models
+    except AttributeError:
+        return None
+    for entry in entries:
+        if getattr(entry, "id", None) == model and int(getattr(entry, "context_length", 0) or 0) > 0:
+            return int(entry.context_length)
+    return None
+
+
+def _resolve_context_budget(model_context_length: int | None = None) -> int:
+    """Resolve the effective window: ``min(config default, model window)``.
+
+    取 ``config.toml`` 的 ``[ai].default_context_length`` 与所选模型
+    ``context_length`` 的较小值；两者都不可用时回落到 8192。
+    """
+    config_window = _dialogue_style_context_tokens()
+    if model_context_length is not None:
+        try:
+            model_window = int(model_context_length)
+        except (TypeError, ValueError):
+            model_window = 0
+        if model_window > 0:
+            config_window = (
+                min(config_window, model_window) if config_window > 0 else model_window
+            )
+    if config_window <= 0:
+        return _DIALOGUE_STYLE_DEFAULT_CONTEXT_TOKENS
+    return config_window
+
+
+def _estimate_context_tokens(text: str) -> int:
+    """Token estimate using the project-wide chars/4 heuristic.
+
+    用全项目统一的「字符数 / 4」启发式估算 token 数。
+    """
+    from xijian_api.stubs.dialogue_style import estimate_tokens
+
+    return estimate_tokens(text)
+
+
+def _truncate_to_tokens(text: str, max_tokens: int) -> str:
+    """Cut ``text`` down to roughly ``max_tokens``, appending a marker.
+
+    把文本按 token 估算截到上限附近，末尾留截断标记。
+    """
+    if not text:
+        return ""
+    budget_chars = max(0, int(max_tokens) * 4)
+    if len(text) <= budget_chars:
+        return text
+    keep = max(0, budget_chars - len(_CONTEXT_TRUNCATION_MARKER))
+    return text[:keep] + _CONTEXT_TRUNCATION_MARKER
+
+
+def _trim_memory_block(text: str, max_tokens: int) -> str:
+    """Trim a ``load_context`` memory block from the bottom.
+
+    按行裁剪记忆块：``load_context`` 的条目按重要性降序渲染，末尾的低重要性
+    条目先删；一个段落删空之后它的标题也一并去掉。
+    """
+    if not text:
+        return ""
+    lines = text.splitlines()
+    while _estimate_context_tokens("\n".join(lines)) > max_tokens:
+        bullet_index = next(
+            (
+                index
+                for index in range(len(lines) - 1, -1, -1)
+                if lines[index].lstrip().startswith("- ")
+            ),
+            None,
+        )
+        if bullet_index is None:
+            lines = lines[:-1]
+        else:
+            lines.pop(bullet_index)
+        if not lines:
+            break
+    kept: list[str] = []
+    for index, line in enumerate(lines):
+        if line.startswith("## ") and not any(
+            candidate.lstrip().startswith("- ") for candidate in lines[index + 1 :]
+        ):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def _assemble_context(
+    character_id: str | None,
+    messages: list[Any],
+    model_context_length: int | None = None,
+) -> dict[str, Any]:
+    """Fit an assembled prompt into the shared context budget (design §3.9).
+
+    把已组装的提示装进统一上下文预算（设计 §3.9）。
+
+    The system block (character + world + memory + style, plus any caller
+    system prompt and the recall / tools instructions) may take at most 60%
+    of the window, the history at most 30%, and the last ~10% stays free
+    for the reply.  Over-budget system content is trimmed by importance:
+    memory bullets first (``load_context`` renders them in descending
+    importance), then the longest remaining block.  Over-budget history is
+    trimmed by time: the oldest messages are dropped and the newest (final
+    user turn) is always kept, truncated if it alone exceeds its share.
+
+    All three pipelines (tools / recall / plain) route through this
+    function, so the budget rules cannot drift between them.  The priority
+    order between the pipelines is unchanged.
+
+    系统块（角色 + 世界 + 记忆 + 风格，含调用方 system 与召回/工具指令）最多
+    占窗口 60%，历史消息最多 30%，剩下约 10% 留给回复。系统块超预算时按重要性
+    裁剪（先记忆条目，再截最长的块）；历史按时间裁剪，最旧的消息先丢，最后一条
+    用户消息永远保留（单独超限时截断）。三条管线共用本函数，优先级不变。
+
+    Returns an envelope: ``messages`` (ready to send), the resolved
+    budgets, measured usage and the trim flags.
+    返回信封：``messages``（可直接发送）、预算、实际占用与裁剪标记。
+    """
+    budget = _resolve_context_budget(model_context_length)
+    system_budget = int(budget * _CONTEXT_SYSTEM_RATIO)
+    history_budget = int(budget * _CONTEXT_HISTORY_RATIO)
+    reserve = max(0, budget - system_budget - history_budget)
+
+    system_messages = [
+        dict(message)
+        for message in messages
+        if isinstance(message, dict) and message.get("role") == "system"
+    ]
+    history = [
+        message
+        for message in messages
+        if not (isinstance(message, dict) and message.get("role") == "system")
+    ]
+
+    # ---- 1) System block — memory bullets first, then the longest block.
+    system_tokens = sum(
+        _estimate_context_tokens(_content_to_text(message.get("content")))
+        for message in system_messages
+    )
+    trimmed_system = False
+    if system_tokens > system_budget:
+        trimmed_system = True
+        for message in system_messages:
+            if system_tokens <= system_budget:
+                break
+            text = _content_to_text(message.get("content"))
+            if "## 长期记忆" not in text and "## 短期记忆" not in text:
+                continue
+            current = _estimate_context_tokens(text)
+            allowed = max(0, current - (system_tokens - system_budget))
+            trimmed_text = _trim_memory_block(text, allowed)
+            system_tokens -= current - _estimate_context_tokens(trimmed_text)
+            message["content"] = trimmed_text
+        while system_tokens > system_budget and system_messages:
+            longest = max(
+                system_messages,
+                key=lambda message: _estimate_context_tokens(
+                    _content_to_text(message.get("content"))
+                ),
+            )
+            text = _content_to_text(longest.get("content"))
+            current = _estimate_context_tokens(text)
+            if current <= 0:
+                system_messages.remove(longest)
+                continue
+            allowed = max(0, current - (system_tokens - system_budget))
+            trimmed_text = _truncate_to_tokens(text, allowed)
+            new_tokens = _estimate_context_tokens(trimmed_text)
+            if new_tokens >= current:
+                # Cannot shrink this message any further — drop it whole.
+                # 已经压不下去，整块丢掉。
+                system_messages.remove(longest)
+                system_tokens -= current
+                continue
+            system_tokens -= current - new_tokens
+            longest["content"] = trimmed_text
+        system_messages = [
+            message
+            for message in system_messages
+            if _content_to_text(message.get("content"))
+        ]
+        system_tokens = sum(
+            _estimate_context_tokens(_content_to_text(message.get("content")))
+            for message in system_messages
+        )
+
+    # ---- 2) History — newest first, the final user turn is never dropped.
+    kept_history: list[Any] = []
+    history_tokens = 0
+    dropped_messages = 0
+    trimmed_history = False
+    for index, message in enumerate(reversed(history)):
+        raw_content = (
+            message.get("content")
+            if isinstance(message, dict)
+            else getattr(message, "content", "")
+        )
+        text = _content_to_text(raw_content)
+        cost = _estimate_context_tokens(text)
+        if history_tokens + cost <= history_budget or not kept_history:
+            if history_tokens + cost > history_budget:
+                allowed = max(0, history_budget - history_tokens)
+                truncated = _truncate_to_tokens(text, allowed)
+                if isinstance(message, dict):
+                    message = dict(message)
+                    message["content"] = truncated
+                cost = _estimate_context_tokens(truncated)
+                trimmed_history = True
+            kept_history.append(message)
+            history_tokens += cost
+        else:
+            dropped_messages = len(history) - index
+            trimmed_history = True
+            break
+    kept_history.reverse()
+
+    final_messages = system_messages + kept_history
+    if trimmed_system or trimmed_history:
+        _LOGGER.debug(
+            "context budget: window=%s system=%s/%s history=%s/%s reserve=%s dropped=%s character=%s",
+            budget,
+            system_tokens,
+            system_budget,
+            history_tokens,
+            history_budget,
+            reserve,
+            dropped_messages,
+            character_id,
+        )
+    return {
+        "messages": final_messages,
+        "character_id": character_id,
+        "budget_tokens": budget,
+        "system_budget_tokens": system_budget,
+        "history_budget_tokens": history_budget,
+        "reserve_tokens": reserve,
+        "system_tokens": system_tokens,
+        "history_tokens": history_tokens,
+        "trimmed_system": trimmed_system,
+        "trimmed_history": trimmed_history,
+        "dropped_messages": dropped_messages,
+    }
+
+
 def _inject_recall_system(messages: list[dict]) -> list[dict]:
     """Prepend the recall system instruction if no system message exists,
     otherwise append it to the first system message.  Returns a new list
@@ -906,6 +1185,15 @@ def _run_recall_pipeline(
         messages, context_envelope["system_message"]
     )
     base_prepared = _inject_recall_system(base_prepared)
+    # 设计 §3.9：记忆块 + 召回指令注入之后再统一过一遍上下文预算，
+    # 小窗口下必须先裁记忆而不是挤掉回复空间。
+    # Budget the assembled prompt (memory block + recall rule included).
+    assembled = _assemble_context(
+        character_id,
+        base_prepared,
+        _resolve_model_context_length(model),
+    )
+    base_prepared = assembled["messages"]
 
     context_block = {
         "long_term_count": context_envelope["long_term_count"],
@@ -942,6 +1230,12 @@ def _run_recall_pipeline(
                 first = dict(prepared_messages[0])
                 first["content"] = (first.get("content") or "") + hint
                 prepared_messages[0] = first
+            # 重试提示也算系统块，追加之后再压一次预算，保持 ≤60%。
+            prepared_messages = _assemble_context(
+                character_id,
+                prepared_messages,
+                _resolve_model_context_length(model),
+            )["messages"]
 
         response, audit_result = _run_recall_attempt(
             backend,
@@ -1445,6 +1739,13 @@ def _run_tools_pipeline(
     prepared_messages = _inject_tools_system(
         messages, oai_tools=oai_tools, tool_choice=tool_choice,
     )
+    # 设计 §3.9：工具指令也属于系统块，同样受统一预算约束。
+    # Tools instruction counts toward the shared system budget.
+    prepared_messages = _assemble_context(
+        (xijian or {}).get("character_id"),
+        prepared_messages,
+        _resolve_model_context_length(model),
+    )["messages"]
 
     all_tool_calls_log: list[dict[str, Any]] = []
     current_messages = list(prepared_messages)
@@ -1739,6 +2040,17 @@ def _record_dialogue_memory(
     * S->>M: 写入新产生的短期记忆 (type=short, source=dialogue)
     * M->>M: 更新 access_count / last_access_at / decay_score
 
+    Design §3.7: the write goes through
+    :func:`xijian_api.stubs.memory_writer.enqueue` so ``complete()`` never
+    waits for the embedding; when ``XIJIAN_MEMORY_WRITER=0`` the writer falls
+    back to the synchronous ``record_dialogue`` call (pre-3.7 behaviour).
+    The citation block signal from the audit feeds the importance scorer, and
+    cited entries still get their importance boost synchronously.
+
+    设计 §3.7：写入改为走 ``memory_writer.enqueue``，``complete()`` 不再等待
+    嵌入；``XIJIAN_MEMORY_WRITER=0`` 时写入器退回同步调用。引用审查的 block
+    结论参与重要性打分，被引用的条目照旧同步加重要性。
+
     Best-effort: never raises, so a memory-write failure can't break
     the chat response.
     """
@@ -1758,16 +2070,22 @@ def _record_dialogue_memory(
     if not response_text:
         return
     try:
-        cited = list((response.get("xijian") or {}).get("recall", {}).get("citations") or [])
-        memory_stub.record_dialogue(
-            character_id,
-            _content_to_text(last_user_msg),
-            response_text,
+        xijian_block = response.get("xijian") or {}
+        cited = list((xijian_block.get("recall") or {}).get("citations") or [])
+        audit = xijian_block.get("audit") or {}
+        memory_writer_stub.enqueue(
+            {
+                "character_id": character_id,
+                "user_text": _content_to_text(last_user_msg),
+                "assistant_text": response_text,
+                "tags": ["dialogue"],
+                "citation_blocked": audit.get("verdict") == citations_stub.VERDICT_BLOCK,
+            }
         )
         if cited:
             memory_stub.bump_access(cited)
     except Exception:  # noqa: BLE001 — best effort, never raise
-        pass
+        _LOGGER.debug("dialogue memory write failed", exc_info=True)
 
 
 def _check_input_safety(
@@ -1943,6 +2261,13 @@ def complete(
     plain_character_id = (xijian or {}).get("character_id")
     if plain_character_id:
         messages = _inject_character_layer(messages, plain_character_id)
+    # 设计 §3.9：普通路径同样走统一上下文预算。
+    # The plain path shares the same budget splitter.
+    messages = _assemble_context(
+        plain_character_id,
+        messages,
+        _resolve_model_context_length(model),
+    )["messages"]
     try:
         result = backend.chat(
             _normalise_messages(messages),
@@ -2123,6 +2448,13 @@ def stream_chunks(
     plain_character_id = (xijian or {}).get("character_id")
     if plain_character_id:
         messages = _inject_character_layer(messages, plain_character_id)
+    # 设计 §3.9：流式普通路径同样受统一上下文预算约束。
+    # Streaming plain path uses the shared budget splitter too.
+    messages = _assemble_context(
+        plain_character_id,
+        messages,
+        _resolve_model_context_length(model),
+    )["messages"]
     try:
         for chunk in backend.chat(
             _normalise_messages(messages),

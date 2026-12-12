@@ -96,6 +96,31 @@ DEFAULT_SHORT_TERM_IMPORTANCE_MIN = 0.3
 #: Per-character default for ``long_term_importance_min`` (per spec: 0.6).
 DEFAULT_LONG_TERM_IMPORTANCE_MIN = 0.6
 
+#: 规则打分的基础分与上下限（设计 §3.7）。
+#: Base score and clamp bounds for the rule-based importance scoring.
+DEFAULT_IMPORTANCE_SCORE = 0.5
+IMPORTANCE_MIN = 0.1
+IMPORTANCE_MAX = 0.95
+
+#: 设计 §3.7 打分表的信号词表。承诺类 +0.2、情绪类 +0.1、纯寒暄 -0.2。
+#: Signal vocabularies for the §3.7 importance table.
+_PROMISE_WORDS = ("答应", "保证", "约定", "记住", "生日", "纪念日")
+_EMOTION_WORDS = ("喜欢", "讨厌", "难过", "开心")
+_GREETING_TOKENS = frozenset(
+    {
+        "你好", "您好", "在吗", "嗯", "哦", "嗯嗯", "哦哦", "哈喽",
+        "hi", "hello", "hey",
+    }
+)
+
+#: 来自世界事件 / 剧情节点的记忆固定 0.6（设计 §3.7）。
+#: Sources that pin importance at 0.6 regardless of other signals.
+_WORLD_EVENT_SOURCES = frozenset({"world_event", "plot", "plot_node", "plot_event"})
+
+#: 语义去重的「长度相近」判据：两条内容长度差不超过较长者的 20%。
+#: Length-similarity window for the semantic dedup merge (§3.7).
+_SEMANTIC_DEDUP_LENGTH_RATIO = 0.2
+
 #: 软删除条目的保留时长（秒）。用户删除后条目只写 ``deleted_at``，在回收站里
 #: 保留 7 天可恢复，之后由清理作业永久移除。
 #: How long a soft-deleted entry survives its 7-day undo window.
@@ -661,6 +686,10 @@ def _new_entry(payload: dict) -> dict:
         "deleted_at": None,
         "embedding": None,
         "embedding_model": None,
+        # 设计 §3.7 / §3.8：重要性理由、长期记忆过期标记、合并来源。
+        "importance_reason": payload.get("importance_reason"),
+        "expired_at": payload.get("expired_at"),
+        "merged_from": list(payload.get("merged_from") or []),
         # Legacy compatibility — keep the old shape available so the
         # existing route layer (and any callers reading ``attributes``)
         # keep working without forcing an immediate migration.
@@ -1313,6 +1342,15 @@ def _normalise_content(raw: Any) -> str:
     return " ".join(str(raw or "").split()).casefold()
 
 
+def normalise_content(raw: Any) -> str:
+    """Public alias of the dedup normaliser (whitespace + case folded).
+
+    判重规范化函数的公开别名：压掉空白与大小写差异，供异步写入器的
+    入队去重键复用，避免两处各写一份慢慢漂移。
+    """
+    return _normalise_content(raw)
+
+
 def consolidate(character_id: str | None = None, *, now: int | None = None) -> dict:
     """睡眠期整理：合并重复、转长期、归档已经淡掉的短记忆。
 
@@ -1405,17 +1443,253 @@ def bump_access(entry_ids: list[str], *, now: int | None = None) -> dict:
     the conversation are seen as "accessed" (A1.2 §关键流程: 更新
     access_count / last_access_at / decay_score).  Missing ids are
     silently skipped.
+
+    Design §3.10 also asks for a citation boost: an entry that was actually
+    cited by the answer gets ``importance_boost_on_citation`` added to its
+    importance (clamped to :data:`IMPORTANCE_MAX`).  The boost comes from the
+    character's ``character_memory_config`` so a character can opt out by
+    setting it to 0.
+
+    同时按设计 §3.10 给被引用的条目加``importance_boost_on_citation``（默认
+    0.1，夹到上限）；加成读角色自己的 ``character_memory_config``，设 0 即不加。
     """
     ts = now if now is not None else now_ts()
     bumped = 0
+    boost_cache: dict[str, float] = {}
     for entry_id in entry_ids or []:
         record = state.memory.get(entry_id)
         if record is None:
             continue
+        character_id = str(record.get("character_id") or "")
+        boost = boost_cache.get(character_id)
+        if boost is None:
+            try:
+                cfg = memory_config_stub.get(character_id)
+                boost = float(cfg.get("importance_boost_on_citation", 0.1) or 0.0)
+            except Exception:  # noqa: BLE001 — a bad config must not block bookkeeping
+                boost = 0.0
+            boost_cache[character_id] = boost
+        if boost > 0:
+            current = float(record.get("importance", 0.0) or 0.0)
+            record["importance"] = round(min(IMPORTANCE_MAX, current + boost), 4)
+            record["updated_at"] = ts
         record["access_count"] = int(record.get("access_count", 0) or 0) + 1
         record["last_access_at"] = ts
+        # DictDB 的缓存 dict 改了不等于 SQLite 里有，显式写回。
+        state.memory[entry_id] = record
         bumped += 1
     return {"bumped": bumped}
+
+
+def _strip_sentence_punctuation(text: str) -> str:
+    """Drop surrounding sentence punctuation from ``text``.
+
+    去掉首尾的句子标点，避免「你好！」「在吗……」匹配不上寒暄词表。
+    """
+    return str(text or "").strip().strip(" \t\r\n。！？!?.,，~～…\"'“”‘’")
+
+
+def _is_pure_greeting(text: str) -> bool:
+    """Return whether ``text`` is nothing but a greeting / filler word.
+
+    判断一段文本是否「纯寒暄」：去掉标点后只由问候语或语气词组成。
+    """
+    cleaned = _strip_sentence_punctuation(text)
+    if not cleaned:
+        return False
+    lowered = cleaned.casefold()
+    if lowered in _GREETING_TOKENS:
+        return True
+    for separator in (" ", "\t", "\n", ",", "，", "。", ".", "!", "！", "?", "？", "~", "～", "、"):
+        lowered = lowered.replace(separator, " ")
+    tokens = [token for token in lowered.split(" ") if token]
+    return bool(tokens) and all(token in _GREETING_TOKENS for token in tokens)
+
+
+def score_importance(
+    payload: dict,
+    *,
+    base: float = DEFAULT_IMPORTANCE_SCORE,
+) -> tuple[float, str]:
+    """Score a dialogue payload with the design §3.7 rule table.
+
+    按设计 §3.7 的表给对话记忆打分，返回 ``(importance, importance_reason)``。
+
+    Signals are additive on top of ``base``:
+
+    * 用户消息长度 > 80 字 → +0.10
+    * 含承诺类词（答应 / 保证 / 约定 / 记住 / 生日 / 纪念日）→ +0.20
+    * 含情绪词（喜欢 / 讨厌 / 难过 / 开心）→ +0.10
+    * 纯寒暄（你好 / 在吗 / 嗯 / 哦 …）→ -0.20
+    * 助手回复被引用审查 block 过 → +0.15
+    * 来自世界事件 / 剧情节点 → 固定 0.6（不再叠加其它信号）
+
+    The result is clamped to ``[IMPORTANCE_MIN, IMPORTANCE_MAX]`` and the
+    reason string lists every signal that fired, so the WebUI and debug
+    tooling can explain the number.
+
+    结果夹到 ``[IMPORTANCE_MIN, IMPORTANCE_MAX]``；``importance_reason`` 逐条
+    列出命中的信号，供 UI 展示与排查。
+    """
+    source = str(payload.get("source") or "")
+    if source in _WORLD_EVENT_SOURCES:
+        return 0.6, f"source={source}（世界事件/剧情节点固定 0.6）"
+
+    user_text = str(payload.get("user_text") or payload.get("content") or "").strip()
+    importance = float(base)
+    reasons = [f"base={importance:.2f}"]
+
+    if len(user_text) > 80:
+        importance += 0.1
+        reasons.append("用户消息长度>80 字 +0.10")
+
+    promise_hits = [word for word in _PROMISE_WORDS if word in user_text]
+    if promise_hits:
+        importance += 0.2
+        reasons.append("承诺类词(" + "/".join(promise_hits) + ") +0.20")
+
+    emotion_hits = [word for word in _EMOTION_WORDS if word in user_text]
+    if emotion_hits:
+        importance += 0.1
+        reasons.append("情绪词(" + "/".join(emotion_hits) + ") +0.10")
+
+    if _is_pure_greeting(user_text):
+        importance -= 0.2
+        reasons.append("纯寒暄 -0.20")
+
+    if payload.get("citation_blocked"):
+        importance += 0.15
+        reasons.append("引用审查拦截 +0.15")
+
+    clamped = max(IMPORTANCE_MIN, min(IMPORTANCE_MAX, importance))
+    if abs(clamped - importance) > 1e-9:
+        reasons.append(f"clamp→{clamped:.2f}")
+    return round(clamped, 2), "; ".join(reasons)
+
+
+def _lengths_similar(first: str, second: str) -> bool:
+    """Return whether two texts are close enough in length for a merge.
+
+    两条内容长度差不超过较长者的 20% 才算「长度相近」。
+    """
+    len_a = len(first or "")
+    len_b = len(second or "")
+    longest = max(len_a, len_b)
+    if longest == 0:
+        return False
+    return abs(len_a - len_b) <= longest * _SEMANTIC_DEDUP_LENGTH_RATIO
+
+
+def _find_exact_duplicate(character_id: str, normalised: str) -> dict | None:
+    """Return the live entry whose normalised content matches exactly.
+
+    在同角色的存活条目里找规范化内容完全一致的那一条。
+    """
+    for entry in state.memory.values():
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("deleted_at") or entry.get("archived"):
+            continue
+        if _normalise_content(entry.get("content")) == normalised:
+            return entry
+    return None
+
+
+def _find_semantic_duplicate(
+    character_id: str,
+    record: dict,
+    *,
+    threshold: float,
+) -> dict | None:
+    """Return the most similar live entry above ``threshold`` (or ``None``).
+
+    在同角色存活条目里找余弦相似度最高、超过阈值且长度相近的那一条。
+    """
+    embedding = record.get("embedding")
+    if not embedding:
+        return None
+    best: tuple[float, dict] | None = None
+    for entry in state.memory.values():
+        if entry.get("id") == record.get("id"):
+            continue
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("deleted_at") or entry.get("archived"):
+            continue
+        other = entry.get("embedding")
+        if not other:
+            continue
+        if not _lengths_similar(
+            str(record.get("content") or ""), str(entry.get("content") or "")
+        ):
+            continue
+        similarity = _cosine_similarity(list(embedding), list(other))
+        if similarity <= threshold:
+            continue
+        if best is None or similarity > best[0]:
+            best = (similarity, entry)
+    return best[1] if best else None
+
+
+def _merge_duplicates(keeper: dict, loser: dict, *, now: int) -> dict:
+    """Archive ``loser`` into ``keeper`` (design §3.7 duplicate merge).
+
+    合并重复：保留重要性高的一条，另一条标 ``archived`` +
+    ``archived_reason="duplicate"``，并把被合并条目的 ``source_ref_id``
+    （缺失时用条目 id）记进保留条目的 ``merged_from``。
+    """
+    loser["archived"] = True
+    loser["archived_reason"] = "duplicate"
+    loser["updated_at"] = now
+    state.memory[loser["id"]] = loser
+    _index_remove_entry(loser["id"])
+    merged_from = keeper.setdefault("merged_from", [])
+    reference = loser.get("source_ref_id") or loser.get("id")
+    if reference and reference not in merged_from:
+        merged_from.append(reference)
+    reinforce(keeper, now=now)
+    keeper["updated_at"] = now
+    state.memory[keeper["id"]] = keeper
+    return keeper
+
+
+def mark_expired(entry_id: str, *, now: int | None = None) -> dict | None:
+    """Mark a long-term memory entry as expired (design §3.8).
+
+    把一条长期记忆标记为过期：``expired_at`` 置为当前时间后它不再进入
+    ``load_context``，但仍保留在列表里可恢复。只有 ``type="long"`` 的条目
+    可以标记过期，否则抛 :class:`MemoryValidationError`（``code`` 稳定）。
+    找不到条目返回 ``None``。
+    """
+    record = state.memory.get(entry_id)
+    if record is None:
+        return None
+    if (record.get("type") or "short") != "long":
+        raise MemoryValidationError(
+            "只有长期记忆可以标记过期",
+            code="not_long_term_memory",
+            param="entry_id",
+        )
+    ts = int(now if now is not None else now_ts())
+    record["expired_at"] = ts
+    record["updated_at"] = ts
+    state.memory[entry_id] = record
+    return record
+
+
+def restore(entry_id: str, *, now: int | None = None) -> dict | None:
+    """Clear ``expired_at`` so the entry participates in context again.
+
+    恢复一条过期记忆：清掉 ``expired_at``，下一轮 ``load_context`` 重新纳入。
+    找不到条目返回 ``None``。
+    """
+    record = state.memory.get(entry_id)
+    if record is None:
+        return None
+    record["expired_at"] = None
+    record["updated_at"] = int(now if now is not None else now_ts())
+    state.memory[entry_id] = record
+    return record
 
 
 def record_dialogue(
@@ -1424,37 +1698,89 @@ def record_dialogue(
     assistant_text: str,
     *,
     source_ref_id: str | None = None,
-    importance: float = 0.5,
+    importance: float | None = None,
     tags: list[str] | None = None,
+    citation_blocked: bool = False,
+    importance_reason: str | None = None,
 ) -> dict:
-    """Write a short-term dialogue memory entry after a conversation.
+    """Write a dialogue memory entry after a conversation.
 
-    A1.2 §关键流程 final step: "写入新产生的短期记忆 (type=short,
-    source=dialogue)".  The content stores a compact exchange summary
-    so the character can recall *what was talked about* later.
+    写入一条对话记忆（设计 §3.7）。
 
-    对话是记忆写入最频繁的入口，顺带在这里跑一次清理（节流到 60 秒一次），
-    过期的软删条目不需要等下一次列表请求才被收掉。
+    * 重要性：``importance`` 显式给出时按它（``importance_reason`` 可一并
+      传入）；否则调用 :func:`score_importance` 按规则打分并写
+      ``importance_reason``。
+    * 去重：规范化内容命中已有条目时改为 :func:`reinforce` 已有条目，不再新建；
+      向量余弦超过 ``character_memory_config.dedup_semantic_threshold`` 且内容
+      长度相近时合并，保留重要性高的一条，另一条归档为 ``duplicate``。
+    * 清理：顺带跑一次软删除清理（节流到 60 秒一次）。
 
-    Returns the created entry.
+    Returns the stored entry — the newly created one, the reinforced duplicate,
+    or the keeper when a semantic merge happened.
+    返回落库条目：新建的那条、被强化的重复条目，或语义合并后保留的那条。
     """
     _maybe_purge()
+    ts = now_ts()
     user_snip = (user_text or "").strip()[:200]
     assistant_snip = (assistant_text or "").strip()[:200]
     content = f"[对话] 用户: {user_snip or '（空）'} | 助手: {assistant_snip or '（空）'}"
-    entry = create(
+
+    if importance is None:
+        importance_f, reason = score_importance(
+            {
+                "character_id": character_id,
+                "user_text": user_text or "",
+                "assistant_text": assistant_text or "",
+                "content": content,
+                "source": "dialogue",
+                "citation_blocked": citation_blocked,
+            }
+        )
+    else:
+        importance_f = round(
+            max(IMPORTANCE_MIN, min(IMPORTANCE_MAX, float(importance))), 4
+        )
+        reason = importance_reason or "explicit"
+
+    duplicate = _find_exact_duplicate(character_id, _normalise_content(content))
+    if duplicate is not None:
+        reinforce(duplicate, now=ts)
+        duplicate["updated_at"] = ts
+        state.memory[duplicate["id"]] = duplicate
+        return duplicate
+
+    record = create(
         {
             "character_id": character_id,
             "type": "short",
             "content": content,
-            "importance": importance,
+            "importance": importance_f,
+            "importance_reason": reason,
             "decay_score": 1.0,
             "source": "dialogue",
             "source_ref_id": source_ref_id,
             "tags": list(tags or ["dialogue"]),
         }
     )
-    return entry
+
+    try:
+        threshold = float(
+            memory_config_stub.get(character_id).get("dedup_semantic_threshold", 0.92)
+        )
+    except Exception:  # noqa: BLE001 — a bad config falls back to the default
+        threshold = 0.92
+    semantic_duplicate = _find_semantic_duplicate(
+        character_id, record, threshold=threshold
+    )
+    if semantic_duplicate is None:
+        return record
+    if float(semantic_duplicate.get("importance") or 0.0) >= float(
+        record.get("importance") or 0.0
+    ):
+        keeper, loser = semantic_duplicate, record
+    else:
+        keeper, loser = record, semantic_duplicate
+    return _merge_duplicates(keeper, loser, now=ts)
 
 
 def forget(*, entry_ids: list[str] | None = None, decay: str | None = None) -> dict:
@@ -1825,6 +2151,8 @@ def load_context(
         if (entry.get("character_id") == character_id
             and not entry.get("archived")
             and not entry.get("deleted_at")
+            # 设计 §3.8：标记过期（expired_at）的长期记忆不进上下文，但保留可恢复。
+            and not entry.get("expired_at")
             and (entry.get("type") or "short") == "long"
             and float(entry.get("importance", 0.0) or 0.0)
             >= float(cfg["long_term_importance_min"]))
@@ -1849,6 +2177,9 @@ def load_context(
             continue
         # 软删除的条目不进上下文：删了就下一轮对话不该再想起来。
         if entry.get("deleted_at"):
+            continue
+        # 过期的长期记忆同样不进上下文（短期条目不会带 expired_at）。
+        if entry.get("expired_at"):
             continue
         if (entry.get("type") or "short") != "short":
             continue
@@ -1948,10 +2279,17 @@ __all__ = [
     "DEFAULT_SHORT_TERM_DECAY_RATE",
     "DEFAULT_SHORT_TERM_IMPORTANCE_MIN",
     "DEFAULT_LONG_TERM_IMPORTANCE_MIN",
+    "DEFAULT_IMPORTANCE_SCORE",
+    "IMPORTANCE_MIN",
+    "IMPORTANCE_MAX",
     "SOFT_DELETE_RETENTION_SECONDS",
     "DEFAULT_VISIBILITY",
     "VISIBILITY_VALUES",
     "MemoryValidationError",
+    "score_importance",
+    "normalise_content",
+    "mark_expired",
+    "restore",
     "purge_expired_deletions",
     "compute_decay_score",
     "should_promote_to_long",
