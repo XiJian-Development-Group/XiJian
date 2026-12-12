@@ -154,6 +154,11 @@ character_voices: DictDB = bucket("character_voices")
 character_handwritings: DictDB = bucket("character_handwritings")
 character_styles: DictDB = bucket("character_styles")
 character_asset_cache: DictDB = bucket("character_asset_cache")
+# Dialogue-style reference (design §5.4) — one profile per character,
+# holding style_doc / forbidden_words / catchphrases / reviewed samples.
+# 对话风格参考（设计 §5.4）— 每角色一份档案，存放
+# style_doc / forbidden_words / catchphrases 与已 review 的样例。
+character_style_profiles: DictDB = bucket("character_style_profiles")
 world_events: DictDB = bucket("world_events")
 world_event_instances: DictDB = bucket("world_event_instances")
 npcs: DictDB = bucket("npcs")
@@ -310,6 +315,7 @@ def reset_for_testing(seed_demo_data: bool = True) -> None:
         character_states, character_state_configs, character_state_log,
         character_models, character_motions, character_voices,
         character_handwritings, character_styles, character_asset_cache,
+        character_style_profiles,
         world_events, world_event_instances,
         npcs, npc_scheduling_log, world_compute_config, world_environment,
         world_audit_log, plot_runtime_states,

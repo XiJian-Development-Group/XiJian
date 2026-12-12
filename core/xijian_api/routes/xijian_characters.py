@@ -28,6 +28,7 @@ from xijian_api.errors import ApiError
 from xijian_api.pagination import paginate
 from xijian_api.stubs import character_state as cs_stub
 from xijian_api.stubs import characters as chars_stub
+from xijian_api.stubs import dialogue_style as ds_stub
 from xijian_api.stubs import interactions as inter_stub
 from xijian_api.stubs import safety as prot_stub
 
@@ -431,6 +432,103 @@ def get_character_state_behavior(character_id: str):
     if chars_stub.get(character_id) is None:
         raise ApiError(404, "character not found", "not_found_error", code="character_not_found")
     return jsonify({"behavior": cs_stub.get_active_behavior(character_id)})
+
+
+# ---------------------------------------------------------------------------
+# §5.4 — 对话风格参考（style_doc / 词表 / 样例 / review 门禁 / 生成）
+# ---------------------------------------------------------------------------
+#
+# 存根层在 ``stubs/dialogue_style.py``。这里只做 HTTP 与错误码翻译；
+# 校验失败由存根抛 ``DialogueStyleError``，``code`` / ``param`` / ``status``
+# 原样透传，客户端据此分支。
+
+def _dialogue_style_error(exc: "ds_stub.DialogueStyleError") -> ApiError:
+    status = int(getattr(exc, "status", 400) or 400)
+    if status == 404:
+        type_ = "not_found_error"
+    elif status == 409:
+        type_ = "conflict_error"
+    elif status == 503:
+        type_ = "backend_unavailable"
+    else:
+        type_ = "invalid_request_error"
+    return ApiError(status, str(exc), type_, code=exc.code, param=exc.param)
+
+
+@bp.get("/v1/xijian/characters/<character_id>/dialogue-style")
+def get_character_dialogue_style(character_id: str):
+    _require_character(character_id)
+    profile = ds_stub.get_profile(character_id)
+    if profile is None:
+        profile = ds_stub.blank_profile(character_id)
+    return jsonify(profile)
+
+
+@bp.put("/v1/xijian/characters/<character_id>/dialogue-style")
+def put_character_dialogue_style(character_id: str):
+    _require_character(character_id)
+    try:
+        record = ds_stub.upsert_profile(
+            character_id, request.get_json(silent=True) or {}
+        )
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    return jsonify(record)
+
+
+@bp.post("/v1/xijian/characters/<character_id>/dialogue-style/samples")
+def create_character_dialogue_sample(character_id: str):
+    _require_character(character_id)
+    try:
+        sample = ds_stub.add_sample(
+            character_id, request.get_json(silent=True) or {}
+        )
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    return jsonify(sample), 201
+
+
+@bp.patch("/v1/xijian/characters/<character_id>/dialogue-style/samples/<sample_id>")
+def patch_character_dialogue_sample(character_id: str, sample_id: str):
+    _require_character(character_id)
+    try:
+        sample = ds_stub.update_sample(
+            character_id, sample_id, request.get_json(silent=True) or {}
+        )
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    if sample is None:
+        raise ApiError(404, "sample not found", "not_found_error",
+                       code="sample_not_found", param="sample_id")
+    return jsonify(sample)
+
+
+@bp.delete("/v1/xijian/characters/<character_id>/dialogue-style/samples/<sample_id>")
+def delete_character_dialogue_sample(character_id: str, sample_id: str):
+    _require_character(character_id)
+    try:
+        deleted = ds_stub.delete_sample(character_id, sample_id)
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    if not deleted:
+        raise ApiError(404, "sample not found", "not_found_error",
+                       code="sample_not_found", param="sample_id")
+    return ("", 204)
+
+
+@bp.post("/v1/xijian/characters/<character_id>/dialogue-style/generate")
+def generate_character_dialogue_samples(character_id: str):
+    _require_character(character_id)
+    payload = request.get_json(silent=True) or {}
+    model = payload.get("model")
+    if model is not None and not isinstance(model, str):
+        raise ApiError(400, "`model` must be a string", "invalid_request_error",
+                       code="invalid_model", param="model")
+    try:
+        samples = ds_stub.generate_samples(character_id, model=model or None)
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    return jsonify({"object": "list", "data": samples})
 
 
 __all__ = ["bp"]

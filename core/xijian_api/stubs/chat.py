@@ -542,7 +542,7 @@ def _build_character_context(character_id: str) -> str | None:
     assigned_world = char.get("assigned_world", "")
     if assigned_world:
         from xijian_api.stubs.worlds import get as get_world
-        from xijian_api.stubs.world_environment import get_env
+        from xijian_api.stubs.world_environment import get as get_env
         world = get_world(assigned_world)
         if world:
             env = get_env(assigned_world)
@@ -595,6 +595,86 @@ def _inject_character_context(
     first["content"] = (first.get("content") or "") + "\n\n" + context_block
     out[0] = first
     return out
+
+
+#: Context window used when the active config is unavailable — matches
+#: ``config.toml``'s ``ai.default_context_length``.
+#: 配置不可用时使用的上下文窗口 —— 与 ``config.toml`` 的
+#: ``ai.default_context_length`` 一致。
+_DIALOGUE_STYLE_DEFAULT_CONTEXT_TOKENS = 8192
+
+
+def _dialogue_style_context_tokens() -> int:
+    """Return the active chat context window in tokens.
+    返回当前聊天上下文窗口的 token 数。
+
+    The dialogue-style tier is chosen from what is *left* of this window
+    after the prompt already assembled, per design §5.4.
+    对话风格档位按设计 §5.4 从「已组装提示之后剩余的窗口」里选。
+    """
+    config = _resolve_config()
+    if config is not None:
+        try:
+            return max(0, int(config.ai.default_context_length))
+        except (AttributeError, TypeError, ValueError):
+            pass
+    return _DIALOGUE_STYLE_DEFAULT_CONTEXT_TOKENS
+
+
+def _prompt_token_estimate(messages: list[dict]) -> int:
+    """Estimate the tokens already used by ``messages``.
+    估算 ``messages`` 已经占用的 token 数。"""
+    from xijian_api.stubs.dialogue_style import estimate_tokens
+
+    return sum(estimate_tokens(_content_to_text(m.get("content"))) for m in messages)
+
+
+def _inject_dialogue_style(
+    messages: list[dict],
+    character_id: str,
+) -> list[dict]:
+    """Inject the dialogue-style block and few-shot sample pairs.
+
+    The style document and word lists are appended to the system prompt;
+    reviewed samples are spliced in as ``user`` / ``assistant`` pairs
+    right after it — few-shot imitation beats a prose description
+    (design §5.4).  The tier is picked from the remaining context budget.
+    Returns a new list, or the input unchanged when there is nothing to
+    inject (``enabled=False`` / fewer reviewed samples than
+    ``min_samples``).
+
+    风格文档与词表追加进 system 提示；已 review 的样例以
+    ``user`` / ``assistant`` 消息对插在它后面 —— few-shot 模仿比文字描述
+    更有效（设计 §5.4）。档位按剩余上下文预算选择。无可注入内容时
+    （``enabled=False`` 或已 review 样例少于 ``min_samples``）原样返回。
+    """
+    from xijian_api.stubs import dialogue_style
+
+    used = _prompt_token_estimate(messages)
+    budget = max(0, _dialogue_style_context_tokens() - used)
+    injection = dialogue_style.build_injection(character_id, budget_tokens=budget)
+    if injection is None:
+        return messages
+
+    out = list(messages)
+    block = injection["system"]
+    if not out or out[0].get("role") != "system":
+        out.insert(0, {"role": "system", "content": block})
+    else:
+        first = dict(out[0])
+        first["content"] = (first.get("content") or "") + "\n\n" + block
+        out[0] = first
+    pairs = [dict(pair) for pair in injection.get("messages") or []]
+    if pairs:
+        out[1:1] = pairs
+    return out
+
+
+def _inject_character_layer(messages: list[dict], character_id: str) -> list[dict]:
+    """Apply the full character layer: context block + dialogue style.
+    应用完整角色层：角色上下文块 + 对话风格参考。"""
+    out = _inject_character_context(messages, character_id)
+    return _inject_dialogue_style(out, character_id)
 
 
 def _inject_recall_system(messages: list[dict]) -> list[dict]:
@@ -1743,6 +1823,13 @@ def complete(
     # includes memory_recall as one of the MCP tools, so it
     # subsumes the recall pipeline when both are requested.
     if _should_enable_tools(xijian, tools):
+        # Character context + dialogue style apply on every pipeline
+        # (guide pit 37) — the tools path used to skip them entirely.
+        # 角色上下文与对话风格在每条管线都要注入（guide 坑 37）——
+        # 工具管线过去完全跳过它们。
+        tools_character_id = (xijian or {}).get("character_id")
+        if tools_character_id:
+            messages = _inject_character_layer(messages, tools_character_id)
         response = _run_tools_pipeline(
             backend,
             messages,
@@ -1756,10 +1843,12 @@ def complete(
         return response
 
     if _should_enable_recall(xijian):
-        # Inject character context (A2-01) before the recall pipeline.
+        # Inject the character layer (A2-01 context + §5.4 dialogue
+        # style) before the recall pipeline.
+        # 召回管线之前注入角色层（A2-01 上下文 + §5.4 对话风格）。
         character_id = (xijian or {}).get("character_id")
         if character_id:
-            messages = _inject_character_context(messages, character_id)
+            messages = _inject_character_layer(messages, character_id)
         # The pipeline walks n-times for parity but most callers pass n=1.
         # Multi-n is rare in chat — we still loop, picking the first
         # completion's audit verdict for the response.
@@ -1794,6 +1883,11 @@ def complete(
         _record_dialogue_memory(xijian, messages, response)
         return response
 
+    # Plain path: the character layer applies here too (guide pit 37).
+    # 普通路径同样注入角色层（guide 坑 37）。
+    plain_character_id = (xijian or {}).get("character_id")
+    if plain_character_id:
+        messages = _inject_character_layer(messages, plain_character_id)
     try:
         result = backend.chat(
             _normalise_messages(messages),
@@ -1966,6 +2060,14 @@ def stream_chunks(
     if input_error is not None:
         body, status = input_error
         raise ApiError(status, body["error"]["message"], body["error"]["type"], code=body["error"]["code"])
+    # Plain streaming path: inject the character layer before the first
+    # byte (guide pit 37).  The recall / tools paths above already went
+    # through complete(), which injects it.
+    # 普通流式路径：首字节之前注入角色层（guide 坑 37）。上面的召回 /
+    # 工具路径已通过 complete() 注入。
+    plain_character_id = (xijian or {}).get("character_id")
+    if plain_character_id:
+        messages = _inject_character_layer(messages, plain_character_id)
     try:
         for chunk in backend.chat(
             _normalise_messages(messages),

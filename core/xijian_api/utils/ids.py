@@ -21,6 +21,7 @@ character id   ``char_<12 hex>``
 interaction id ``int_<12 hex>``
 world id       ``world_<12 hex>``
 memory id      ``mem_<12 hex>``
+dialogue sample id ``dgs_<12 hex>``
 snapshot id    ``snap_<YYYYMMDD>_<6 hex>``
 audit id       ``audit_<12 hex>``
 challenge id   ``chal_<12 hex>``
@@ -160,6 +161,12 @@ def gen_memory_id() -> str:
     """Return a memory entry id (``mem_<12 hex>``).
     返回记忆条目 ID (``mem_<12 hex>``)。"""
     return gen_id("mem_", _SHORT_HEX_LEN)
+
+
+def gen_dialogue_sample_id() -> str:
+    """Return a dialogue-style sample id (``dgs_<12 hex>``).
+    返回对话风格样例 ID (``dgs_<12 hex>``)。"""
+    return gen_id("dgs_", _SHORT_HEX_LEN)
 
 
 def gen_audit_id() -> str:
