@@ -641,6 +641,15 @@ export function createStage({ api = null, win = globalThis, supported = null } =
     return playRecord(record, { token });
   }
 
+  /** 播放一个动作记录（动作库预览用）。loop 为 null 时按记录的 loop 字段。 */
+  async function playMotionRecord(record, { loop = null } = {}) {
+    if (!loaded) {
+      setStatus("舞台上的模型还没准备好");
+      return false;
+    }
+    return playRecord(record, { loop, token: loadToken });
+  }
+
   /**
    * 状态机切换后重新读 active behavior，并按它的 motion 名切动作。
    * 事件里带的角色不是舞台上这个就直接跳过。
@@ -981,6 +990,7 @@ export function createStage({ api = null, win = globalThis, supported = null } =
     show,
     setEmotion,
     playMotion,
+    playMotionRecord,
     refreshBehavior,
     startIdle: () => startIdle(),
     applyEnvironment,

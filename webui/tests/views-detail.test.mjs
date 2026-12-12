@@ -246,6 +246,38 @@ test("角色详情：形象页按 is_active 显示使用中，并检查表情映
   assert.match(panel.textContent, /默认情绪「shy」在映射里找不到对应项/);
 });
 
+test("角色详情：动作库的预览按钮把记录交给舞台", async () => {
+  resetBody();
+  const panel = makeView(document, { id: "characterDetail" });
+  const restore = stubFetch((path) => {
+    if (path.endsWith("/models")) return { data: [] };
+    if (path.endsWith("/motions")) {
+      return { data: [{ id: "mo1", name: "挥手", animation_ref: "/assets/motions/wave.vrma" }] };
+    }
+    return CHARACTER;
+  });
+  const { ctx, calls } = makeCtx(createStore({}), {
+    route: { view: "characters", id: "c1", tab: "assets" },
+  });
+  const played = [];
+  ctx.stage = {
+    mount() {},
+    show() {},
+    playMotionRecord: async (motion) => {
+      played.push(motion.id);
+      return true;
+    },
+  };
+  await characterDetail.render(panel, ctx);
+  restore.restore();
+
+  findByText(panel, "预览").click();
+  await tick();
+
+  assert.deepEqual(played, ["mo1"]);
+  assert.match(calls.toast.at(-1).text, /正在播放：挥手/);
+});
+
 test("角色详情：声音页一条默认声音，浏览器不支持播放时就地提示", async () => {
   resetBody();
   const panel = makeView(document, { id: "characterDetail" });

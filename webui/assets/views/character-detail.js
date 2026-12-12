@@ -721,6 +721,20 @@ async function renderAssets(panel, character, ctx) {
         title: motion.name || motion.id,
         subtitle: [motion.kind, motion.category, motion.id].filter(Boolean).join(" · "),
       }),
+      actions: (motion) => [
+        button("预览", async () => {
+          if (!ctx.stage?.playMotionRecord) {
+            ctx.toast("舞台还没有初始化", "error");
+            return;
+          }
+          const played = await ctx.stage.playMotionRecord(motion);
+          if (!played) {
+            ctx.toast("这个动作没有可播放的动画文件", "error");
+            return;
+          }
+          ctx.toast(`正在播放：${motion.name || motion.id}`);
+        }),
+      ],
     }),
   );
 
