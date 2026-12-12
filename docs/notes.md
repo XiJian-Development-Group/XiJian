@@ -1937,3 +1937,19 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 
 - `copyProgramFiles()` 按 `programNames` 逐个更新进度（0.20→0.62 区间）并写日志「复制 <名字>」；`copyApps()` 按目标更新 0.62→0.72 区间。
 - `waitForCore()` 每秒把 0.84→0.99 的进度按已等待时间推进，日志仍是每秒一条。
+
+### v2 架构功能补齐（v2.0.6）
+
+补的是用户点名要的东西，原文见 `~/.hermes/plans/2026-12-12-xijian-webui-parity/`（顾问出的 plan 与 guide）。
+
+- 重启 Core：`POST /v1/xijian/core/restart`。只在 launchd 托管时可用（`XPC_SERVICE_NAME` 判断），开发态回 409 并说明回终端重启；先回 202，再由后台线程延迟执行固定的 `launchctl kickstart -k gui/<uid>/com.skyc8266.xijian.core`，argv 固定、不接受客户端参数。Core 重启会让进程内 session 失效，前端要重新 GET `/` 拿新 cookie 再轮询 ping。
+- 预置提供商：`core/xijian_api/backend_presets.py` 是唯一事实源，从旧 app 的 `ProviderPresets.swift` 逐条搬过来（58 条），带分组与必需请求头（OpenCode 的 `x-opencode-session`）；`GET /v1/xijian/backend-presets` 只读返回。表单新增「提供商」下拉，选中自动填名称与 Base URL。
+- 语言切换：`webui/assets/i18n.js` 以中文原文为键，渲染后扫描 DOM 翻译（跳过聊天内容、角色卡等用户数据），语言存 `localStorage` 的 `xijian.web.language`。英文译文在 `webui/assets/locale.en.js`。
+- 新人引导：完成标志存 Core 的 `app_settings.onboarding_completed`（`GET/PATCH /v1/xijian/settings`），换浏览器也记得；`?onboarding=1` 强制重开。密钥只留在表单里，测试连接走已有的 `POST /v1/xijian/provider/models`。
+- 设置二级导航：一级七个分类，Core 参数内再分九组；切换分组时未保存的改动存在 `state.coreDrafts`，保存时只提交与当前值不同的项。
+- 图标：`core/scripts/make_web_icons.py` 用同一份 SVG 生成 32/180/192/512 PNG 与 favicon.ico；Core 新增 `/favicon.ico`、`/apple-touch-icon.png` 路由，manifest 列出 192 与 512。
+- 使用文档：`webui/help.html` 扩成带左侧目录的手册，目录随滚动高亮，中英两个版本。
+
+**验证**：Core 新增 `test_xijian_core_ops.py` 8 条（预置目录、OpenCode 请求头、重启 409/403/202/失败回读、info 接口）；WebUI Playwright 实跑：首次打开出现引导、预置 59 项、自动填 Base URL、跳过后再刷不弹、设置七个分类、Core 九组切换只显示当前组、后端表单 59 个提供商、重启按钮在开发态给出正确提示、图标与 manifest 全部 200、帮助目录 13 条且无悬空锚点。
+
+**没验的**：英文译文表由子代理生成，我只做了结构与键数检查，没有逐条核对措辞；安装器窗口与 Agent 图标这次没动。

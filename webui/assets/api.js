@@ -47,6 +47,22 @@ export const api = {
     update: (id, body) => request(`/v1/xijian/backends/${id}`, { method: "PATCH", body: jsonBody(body) }),
     remove: (id) => request(`/v1/xijian/backends/${id}`, { method: "DELETE" }),
   },
+  backendPresets: () => request("/v1/xijian/backend-presets"),
+  provider: {
+    models: (body) => request("/v1/xijian/provider/models", { method: "POST", body: jsonBody(body) }),
+  },
+  settings: {
+    get: () => request("/v1/xijian/settings"),
+    patch: (values) => request("/v1/xijian/settings", { method: "PATCH", body: jsonBody(values) }),
+  },
+  agent: {
+    status: () => request("/v1/xijian/agent/status"),
+  },
+  core: {
+    info: () => request("/v1/xijian/core/info"),
+    restart: () => request("/v1/xijian/core/restart", { method: "POST", body: "{}" }),
+    restartStatus: (id) => request(`/v1/xijian/core/restart/${encodeURIComponent(id)}`),
+  },
   config: {
     get: () => request("/v1/xijian/config"),
     patch: (values, reset = []) => request("/v1/xijian/config", {

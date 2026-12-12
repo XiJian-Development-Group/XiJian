@@ -4,6 +4,8 @@
 import { api, streamChat } from "./api.js";
 import { connectRealtime } from "./realtime.js";
 import { renderMarkdown } from "./markdown.js";
+import { initLanguage, setLanguage, getLanguage } from "./i18n.js";
+import EN_DICTIONARY from "./locale.en.js";
 import {
   confirmSheet,
   openForm,
@@ -36,6 +38,12 @@ const state = {
   wallpapers: [],
   coreConfig: null,
   coreConfigFilter: "",
+  coreGroup: null,
+  coreDrafts: {},
+  settingsCategory: "connection",
+  presets: [],
+  appSettings: {},
+  apiVersion: "",
   currentCharacterID: null,
   conversations: [],
   activeConversationID: null,
@@ -539,15 +547,106 @@ async function addWallpaper() {
   }
 }
 
+const SETTINGS_CATEGORIES = [
+  { id: "connection", label: "连接与更新" },
+  { id: "backends", label: "AI 后端" },
+  { id: "models", label: "模型" },
+  { id: "core", label: "Core 参数" },
+  { id: "appearance", label: "外观与语言" },
+  { id: "data", label: "数据与备份" },
+  { id: "help", label: "帮助" },
+];
+
 async function renderSettings() {
   $("#settingsURL").textContent = location.origin;
   $("#settingsVersion").textContent = state.version ? `v${state.version}` : "—";
   const activeModel = $("#modelSelect").selectedOptions[0]?.textContent ?? "";
   $("#settingsModel").textContent = activeModel || "—";
-  renderBackendSettings();
-  renderModelSettings();
+  renderSettingsCategories();
   await loadCoreConfig();
-  renderCoreSettings();
+  showSettingsCategory(state.settingsCategory);
+}
+
+function renderSettingsCategories() {
+  const nav = $("#settingsCategories");
+  nav.textContent = "";
+  const select = $("#settingsCategorySelect");
+  select.textContent = "";
+  for (const category of SETTINGS_CATEGORIES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-category";
+    button.textContent = category.label;
+    button.dataset.category = category.id;
+    button.setAttribute(
+      "aria-current",
+      category.id === state.settingsCategory ? "page" : "false",
+    );
+    button.addEventListener("click", () => showSettingsCategory(category.id));
+    nav.append(button);
+
+    const option = document.createElement("option");
+    option.value = category.id;
+    option.textContent = category.label;
+    select.append(option);
+  }
+  select.value = state.settingsCategory;
+}
+
+async function showSettingsCategory(category) {
+  if (!SETTINGS_CATEGORIES.some((item) => item.id === category)) return;
+  state.settingsCategory = category;
+  for (const button of document.querySelectorAll(".settings-category")) {
+    button.setAttribute(
+      "aria-current",
+      button.dataset.category === category ? "page" : "false",
+    );
+  }
+  const select = $("#settingsCategorySelect");
+  if (select) select.value = category;
+  for (const pane of document.querySelectorAll(".settings-pane")) {
+    pane.hidden = pane.dataset.pane !== category;
+  }
+  if (category === "backends") renderBackendSettings();
+  if (category === "models") renderModelSettings();
+  if (category === "core") {
+    await loadCoreConfig();
+    renderCoreSettings();
+  }
+  if (category === "appearance") syncAppearanceSettings();
+  if (category === "data") await renderDataSettings();
+  if (category === "help") syncAboutSettings();
+}
+
+function syncAppearanceSettings() {
+  const select = $("#languageSelect");
+  if (select) select.value = getLanguage();
+}
+
+function syncAboutSettings() {
+  const version = $("#settingsAboutVersion");
+  const api = $("#settingsAboutApi");
+  if (version) version.textContent = state.version ? `v${state.version}` : "—";
+  if (api) api.textContent = state.apiVersion ?? "—";
+}
+
+async function renderDataSettings() {
+  const dataPath = $("#settingsDataPath");
+  const logPath = $("#settingsLogPath");
+  const configPath = $("#settingsConfigPath");
+  if (!dataPath || !logPath || !configPath) return;
+  dataPath.textContent = "…";
+  logPath.textContent = "…";
+  configPath.textContent = state.coreConfig?.path ?? "…";
+  try {
+    const info = await api.core.info();
+    dataPath.textContent = info.data_path ?? "—";
+    logPath.textContent = info.log_path ?? "—";
+    configPath.textContent = info.config_path ?? state.coreConfig?.path ?? "—";
+  } catch {
+    dataPath.textContent = "—";
+    logPath.textContent = "—";
+  }
 }
 
 async function loadCoreConfig() {
@@ -560,16 +659,42 @@ async function loadCoreConfig() {
 
 function renderCoreSettings() {
   const box = $("#settingsCore");
+  const nav = $("#coreGroupsNav");
   box.textContent = "";
+  nav.textContent = "";
   const config = state.coreConfig;
   if (!config) {
-    box.append(groupTitle("Core 配置"));
+    box.append(groupTitle("Core 参数"));
     const empty = document.createElement("p");
     empty.className = "prose";
     empty.textContent = "读不到 config.toml。确认 Core 是以安装版运行，或检查数据目录里的配置文件。";
     box.append(empty);
     return;
   }
+
+  if (!state.coreGroup || !config.groups.some((group) => group.id === state.coreGroup)) {
+    state.coreGroup = config.groups[0]?.id ?? null;
+  }
+
+  for (const group of config.groups) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "core-group-item";
+    button.textContent = group.title;
+    button.dataset.group = group.id;
+    button.setAttribute(
+      "aria-current",
+      group.id === state.coreGroup ? "page" : "false",
+    );
+    button.addEventListener("click", () => {
+      state.coreGroup = group.id;
+      renderCoreSettings();
+    });
+    nav.append(button);
+  }
+
+  const group = config.groups.find((item) => item.id === state.coreGroup);
+  if (!group) return;
 
   const head = document.createElement("div");
   head.className = "config-head";
@@ -597,48 +722,25 @@ function renderCoreSettings() {
   box.append(search);
 
   const needle = (state.coreConfigFilter ?? "").trim().toLowerCase();
-  let shown = 0;
-  for (const group of config.groups) {
-    const fields = group.fields.filter((field) => {
-      if (!needle) return true;
-      return [field.label, field.key, field.description, group.title]
-        .filter(Boolean)
-        .some((text) => String(text).toLowerCase().includes(needle));
-    });
-    if (fields.length === 0) continue;
-    shown += fields.length;
+  const fields = group.fields.filter((field) => {
+    if (!needle) return true;
+    return [field.label, field.key, field.description, group.title]
+      .filter(Boolean)
+      .some((text) => String(text).toLowerCase().includes(needle));
+  });
 
-    const details = document.createElement("details");
-    details.className = "config-group";
-    details.open = true;
-    const summary = document.createElement("summary");
-    const title = document.createElement("span");
-    title.className = "config-group-title";
-    title.textContent = group.title;
-    const count = document.createElement("span");
-    count.className = "config-group-count";
-    count.textContent = `${fields.length} 项`;
-    summary.append(title, count);
-    details.append(summary);
-
-    if (group.description) {
-      const desc = document.createElement("p");
-      desc.className = "config-group-desc";
-      desc.textContent = group.description;
-      details.append(desc);
-    }
-
-    for (const spec of fields) {
-      details.append(configFieldRow(spec, config.values[spec.key]));
-    }
-    box.append(details);
-  }
-
-  if (shown === 0) {
+  if (fields.length === 0) {
     const none = document.createElement("p");
     none.className = "prose";
     none.textContent = "没有匹配的参数。";
     box.append(none);
+  }
+
+  for (const spec of fields) {
+    const current = Object.prototype.hasOwnProperty.call(state.coreDrafts, spec.key)
+      ? state.coreDrafts[spec.key]
+      : config.values[spec.key];
+    box.append(configFieldRow(spec, current));
   }
 
   const footer = document.createElement("div");
@@ -732,6 +834,17 @@ function configFieldRow(spec, current) {
       }
     }
     input.dataset.key = spec.key;
+    const record = () => {
+      let value;
+      try {
+        value = coreConfigPayloadValue(input, spec);
+      } catch {
+        return;
+      }
+      state.coreDrafts[spec.key] = value;
+    };
+    input.addEventListener("input", record);
+    input.addEventListener("change", record);
     control.append(input);
 
     const reset = document.createElement("button");
@@ -770,18 +883,9 @@ function coreConfigPayloadValue(input, spec) {
 async function saveCoreConfig() {
   if (!state.coreConfig) return;
   const values = {};
-  for (const input of $("#settingsCore").querySelectorAll("[data-key]")) {
-    const key = input.dataset.key;
+  for (const [key, value] of Object.entries(state.coreDrafts)) {
     const spec = state.coreConfig.fields[key];
     if (!spec || spec.type === "readonly") continue;
-    if (spec.type === "secret" && input.value === "") continue;
-    let value;
-    try {
-      value = coreConfigPayloadValue(input, spec);
-    } catch {
-      toast(`${spec.label || key}：JSON 格式不对`, "error");
-      return;
-    }
     const before = state.coreConfig.values[key];
     const same = JSON.stringify(before ?? null) === JSON.stringify(value ?? null);
     if (!same) values[key] = value;
@@ -793,6 +897,7 @@ async function saveCoreConfig() {
   try {
     const result = await api.config.patch(values);
     state.coreConfig = { ...state.coreConfig, values: result.values };
+    state.coreDrafts = {};
     toast(result.restart_required ? "配置已保存，重启 Core 后生效" : "配置已保存");
     await loadCoreConfig();
     renderCoreSettings();
@@ -804,6 +909,7 @@ async function saveCoreConfig() {
 async function resetCoreField(key) {
   if (!state.coreConfig) return;
   const spec = state.coreConfig.fields[key];
+  delete state.coreDrafts[key];
   try {
     const result = await api.config.patch({}, [key]);
     toast(
@@ -938,10 +1044,40 @@ function renderModelSettings() {
 }
 
 async function openBackendForm(backend) {
+  await loadPresets();
+  const matched = backend ? presetByBaseURL(backend.base_url) : null;
   const values = await openForm({
     title: backend ? "编辑 AI 后端" : "添加 AI 后端",
     submitLabel: backend ? "保存" : "添加",
     fields: [
+      {
+        name: "provider",
+        label: "提供商",
+        type: "select",
+        value: matched?.id ?? "custom",
+        options: presetOptions(),
+        onChange: (value, inputs, dialog) => {
+          const preset = presetByID(value);
+          const note = dialog.querySelector('[data-field="provider_note"] .field-note');
+          if (!preset) {
+            if (note) note.textContent = "自己填 Base URL 与模型名。";
+            return;
+          }
+          inputs.get("name").value = preset.name;
+          inputs.get("base_url").value = preset.base_url;
+          if (note) {
+            note.textContent = `模型名示例：${preset.model_hint}${preset.note ? ` · ${preset.note}` : ""}`;
+          }
+        },
+      },
+      {
+        name: "provider_note",
+        label: "",
+        type: "note",
+        value: matched
+          ? `模型名示例：${matched.model_hint}${matched.note ? ` · ${matched.note}` : ""}`
+          : "自己填 Base URL 与模型名。",
+      },
       { name: "name", label: "名称", value: backend?.name ?? "", placeholder: "例如 本地 Ollama" },
       {
         name: "type",
@@ -982,6 +1118,10 @@ async function openBackendForm(backend) {
       is_default: values.is_default === "yes",
     };
     if (values.api_key) payload.api_key = values.api_key;
+    const preset = presetByID(values.provider);
+    if (preset?.headers && Object.keys(preset.headers).length) {
+      payload.headers = preset.headers;
+    }
     if (backend) {
       await api.backends.update(backend.id, payload);
     } else {
@@ -1253,8 +1393,395 @@ function setStatus(ok, text) {
   $("#statusText").textContent = text;
 }
 
+// ---------------------------------------------------------------------------
+// 预置提供商
+// ---------------------------------------------------------------------------
+
+async function loadPresets() {
+  if (state.presets.length) return state.presets;
+  try {
+    const payload = await api.backendPresets();
+    state.presets = Array.isArray(payload?.data) ? payload.data : [];
+  } catch {
+    state.presets = [];
+  }
+  return state.presets;
+}
+
+function presetByID(id) {
+  return state.presets.find((item) => item.id === id) || null;
+}
+
+function presetByBaseURL(url) {
+  const normalized = String(url || "").trim().replace(/\/+$/, "");
+  if (!normalized) return null;
+  return (
+    state.presets.find(
+      (item) => String(item.base_url || "").trim().replace(/\/+$/, "") === normalized,
+    ) || null
+  );
+}
+
+function presetOptions() {
+  const order = ["intl", "cn", "local"];
+  const options = [];
+  for (const group of order) {
+    for (const preset of state.presets.filter((item) => item.group === group)) {
+      options.push({ value: preset.id, label: preset.name });
+    }
+  }
+  options.push({ value: "custom", label: "自定义（自己填 Base URL）" });
+  return options;
+}
+
+// ---------------------------------------------------------------------------
+// 重启 Core
+// ---------------------------------------------------------------------------
+
+async function restartCore() {
+  const status = $("#restartStatus");
+  const ok = await confirmSheet({
+    title: "重启 Core？",
+    message: "Core 会短暂断开，界面会自动重新连上。正在进行的对话会中断。",
+    confirmLabel: "重启",
+    danger: false,
+  });
+  if (!ok) return;
+  status.hidden = false;
+  status.textContent = "已请求重启，等待 Core 回来…";
+  try {
+    await api.core.restart();
+  } catch (error) {
+    if (String(error.message).includes("launchd")) {
+      status.textContent = "当前 Core 不是由 launchd 启动的，请在启动它的终端里重新运行。";
+      return;
+    }
+    status.textContent = `重启请求失败：${error.message}`;
+    return;
+  }
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    try {
+      // 旧的会话 cookie 在 Core 重启后失效，先向根路径要一张新的。
+      await fetch("/", { credentials: "same-origin", cache: "no-store" });
+      const ping = await api.ping();
+      if (ping?.ok) {
+        status.textContent = "Core 已重启，正在刷新界面…";
+        setTimeout(() => location.reload(), 600);
+        return;
+      }
+    } catch {
+      // 还没起来，继续等。
+    }
+  }
+  status.textContent = "Core 还没有恢复。执行 xijian status 看状态，xijian logs 看日志。";
+}
+
+// ---------------------------------------------------------------------------
+// 新人引导
+// ---------------------------------------------------------------------------
+
+const ONBOARDING_STEPS = ["welcome", "provider", "credential", "character", "done"];
+
+function onboardingState() {
+  return {
+    step: 0,
+    providerId: "custom",
+    baseUrl: "",
+    apiKey: "",
+    modelIDs: [],
+    status: "",
+    error: "",
+    backendSaved: false,
+  };
+}
+
+let onboarding = onboardingState();
+
+function onboardingStepID() {
+  return ONBOARDING_STEPS[onboarding.step] ?? "welcome";
+}
+
+function showOnboarding() {
+  onboarding = onboardingState();
+  const overlay = $("#onboarding");
+  overlay.hidden = false;
+  renderOnboardingStep();
+}
+
+function hideOnboarding() {
+  $("#onboarding").hidden = true;
+}
+
+async function completeOnboarding() {
+  try {
+    await api.settings.patch({ onboarding_completed: true });
+    state.appSettings.onboarding_completed = true;
+  } catch {
+    // 记不住也不挡着用。
+  }
+  hideOnboarding();
+}
+
+function onboardingButton(label, onClick, kind = "button") {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = kind;
+  node.textContent = label;
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function renderOnboardingStep() {
+  const body = $("#onboardingBody");
+  const title = $("#onboardingTitle");
+  const sub = $("#onboardingSub");
+  const next = $("#onboardingNext");
+  const back = $("#onboardingBack");
+  const skip = $("#onboardingSkip");
+  body.textContent = "";
+  next.textContent = "下一步";
+  back.disabled = onboarding.step === 0;
+  skip.hidden = onboardingStepID() === "done";
+
+  const step = onboardingStepID();
+
+  if (step === "welcome") {
+    title.textContent = "欢迎使用隙间";
+    sub.textContent = "先把 AI 接上，再决定要不要聊聊。";
+    const list = document.createElement("ul");
+    list.className = "onboarding-list";
+    for (const item of [
+      "Core 常驻在这台电脑上，浏览器就是界面，数据不出本机。",
+      "接一个 OpenAI 兼容的服务商，就能开始对话。",
+      "角色、世界、记忆都存在本地，随时可以改。",
+    ]) {
+      const line = document.createElement("li");
+      line.textContent = item;
+      list.append(line);
+    }
+    body.append(list);
+    next.textContent = "开始";
+  }
+
+  if (step === "provider") {
+    title.textContent = "选一个 AI 服务商";
+    sub.textContent = "选好之后会自动填好 Base URL，之后还能改。";
+    const select = document.createElement("select");
+    select.className = "text-input";
+    for (const option of presetOptions()) {
+      const node = document.createElement("option");
+      node.value = option.value;
+      node.textContent = option.label;
+      select.append(node);
+    }
+    select.value = onboarding.providerId;
+    const note = document.createElement("p");
+    note.className = "field-note";
+    const hint = document.createElement("input");
+    hint.className = "text-input";
+    hint.placeholder = "https://api.example.com/v1";
+    const sync = () => {
+      const preset = presetByID(select.value);
+      onboarding.providerId = select.value;
+      if (preset) {
+        onboarding.baseUrl = preset.base_url;
+        hint.value = preset.base_url;
+        note.textContent = `模型名示例：${preset.model_hint}${preset.note ? ` · ${preset.note}` : ""}`;
+      } else {
+        onboarding.baseUrl = hint.value.trim();
+        note.textContent = "自己填 Base URL 与模型名。";
+      }
+    };
+    select.addEventListener("change", sync);
+    hint.addEventListener("input", () => {
+      onboarding.baseUrl = hint.value.trim();
+    });
+    body.append(select, hint, note);
+    if (onboarding.providerId !== "custom" && !hint.value) {
+      hint.value = onboarding.baseUrl;
+    }
+    sync();
+  }
+
+  if (step === "credential") {
+    title.textContent = "填密钥，测一下连不连得上";
+    sub.textContent = "密钥只发给你选的服务商，保存后存在系统钥匙串里。";
+    const key = document.createElement("input");
+    key.className = "text-input";
+    key.type = "password";
+    key.placeholder = "API Key（本地服务可以不填）";
+    key.value = onboarding.apiKey;
+    key.addEventListener("input", () => {
+      onboarding.apiKey = key.value.trim();
+    });
+    const status = document.createElement("p");
+    status.className = "field-note";
+    status.textContent = onboarding.status || "";
+    const test = onboardingButton("测试连接", async () => {
+      status.textContent = "正在连接…";
+      onboarding.error = "";
+      try {
+        const payload = await api.provider.models({
+          base_url: onboarding.baseUrl,
+          api_key: onboarding.apiKey,
+          headers: presetByID(onboarding.providerId)?.headers ?? {},
+        });
+        const models = Array.isArray(payload?.data) ? payload.data : [];
+        onboarding.modelIDs = models.map((item) => item.id).filter(Boolean);
+        onboarding.status = `连上了，这个服务有 ${onboarding.modelIDs.length} 个模型`;
+      } catch (error) {
+        onboarding.status = "";
+        onboarding.error = `连不上：${error.message}`;
+        status.textContent = onboarding.error;
+        return;
+      }
+      status.textContent = onboarding.status;
+      next.disabled = false;
+      next.textContent = "保存并继续";
+    });
+    body.append(key, status, test);
+    if (onboarding.error) {
+      const error = document.createElement("p");
+      error.className = "field-note error-text";
+      error.textContent = onboarding.error;
+      body.append(error);
+    }
+  }
+
+  if (step === "character") {
+    title.textContent = "创建第一个角色（可选）";
+    sub.textContent = "角色是人设与说话方式，也可以之后再建。";
+    const name = document.createElement("input");
+    name.className = "text-input";
+    name.placeholder = "例如：林晚";
+    const persona = document.createElement("textarea");
+    persona.className = "text-area";
+    persona.rows = 4;
+    persona.placeholder = "人设：性格、背景、说话习惯";
+    const create = onboardingButton("创建角色", async () => {
+      if (!name.value.trim()) {
+        next.disabled = false;
+        return;
+      }
+      try {
+        await api.createCharacter({
+          display_name: name.value.trim(),
+          persona_doc: persona.value.trim(),
+        });
+        onboarding.status = `角色「${name.value.trim()}」已创建`;
+        await loadCharacters();
+        syncCharacterSelect();
+      } catch (error) {
+        onboarding.error = `创建失败：${error.message}`;
+      }
+      renderOnboardingStep();
+    });
+    body.append(name, persona, create);
+    if (onboarding.status) {
+      const status = document.createElement("p");
+      status.className = "field-note";
+      status.textContent = onboarding.status;
+      body.append(status);
+    }
+  }
+
+  if (step === "done") {
+    title.textContent = "准备就绪";
+    sub.textContent = "以后可以在设置里换服务商、改参数、看文档。";
+    const list = document.createElement("ul");
+    list.className = "onboarding-list";
+    for (const item of [
+      "设置 → AI 后端：添加或修改服务商与模型",
+      "设置 → Core 参数：端口、上下文、功能开关都在那里",
+      "设置 → 帮助：完整使用文档",
+    ]) {
+      const line = document.createElement("li");
+      line.textContent = item;
+      list.append(line);
+    }
+    body.append(list);
+    next.textContent = "开始使用";
+  }
+}
+
+async function saveOnboardingBackend() {
+  if (onboarding.backendSaved) return true;
+  const preset = presetByID(onboarding.providerId);
+  const name = preset ? preset.name : "自定义后端";
+  const baseUrl = onboarding.baseUrl.trim();
+  if (!baseUrl) {
+    onboarding.error = "先填一个 Base URL";
+    renderOnboardingStep();
+    return false;
+  }
+  try {
+    const payload = {
+      name,
+      type: preset?.id === "openai" ? "openai" : "openai_compatible",
+      base_url: baseUrl,
+      is_default: state.backends.length === 0,
+    };
+    if (onboarding.apiKey) payload.api_key = onboarding.apiKey;
+    if (preset?.headers && Object.keys(preset.headers).length) {
+      payload.headers = preset.headers;
+    }
+    const backend = await api.backends.create(payload);
+    onboarding.backendSaved = true;
+    if (onboarding.modelIDs.length) {
+      await api.aiModels
+        .create({
+          name: onboarding.modelIDs[0],
+          backend_id: backend.id,
+          filename: onboarding.modelIDs[0],
+        })
+        .catch(() => {});
+    }
+    await loadBackends();
+    await loadAiModels();
+    await loadModels();
+    syncCharacterSelect();
+    return true;
+  } catch (error) {
+    onboarding.error = `保存后端失败：${error.message}`;
+    renderOnboardingStep();
+    return false;
+  }
+}
+
+async function onboardingNext() {
+  const step = onboardingStepID();
+  if (step === "credential") {
+    const saved = await saveOnboardingBackend();
+    if (!saved) return;
+  }
+  if (step === "done") {
+    await completeOnboarding();
+    return;
+  }
+  onboarding.step = Math.min(onboarding.step + 1, ONBOARDING_STEPS.length - 1);
+  renderOnboardingStep();
+}
+
 async function boot() {
   loadConversations();
+  initLanguage(EN_DICTIONARY);
+  $("#settingsCategorySelect").addEventListener("change", (event) => {
+    showSettingsCategory(event.target.value);
+  });
+  $("#languageSelect").addEventListener("change", (event) => {
+    setLanguage(event.target.value);
+    renderSettings();
+  });
+  $("#restartCoreButton").addEventListener("click", restartCore);
+  $("#replayOnboardingButton").addEventListener("click", showOnboarding);
+  $("#onboardingNext").addEventListener("click", onboardingNext);
+  $("#onboardingBack").addEventListener("click", () => {
+    onboarding.step = Math.max(0, onboarding.step - 1);
+    renderOnboardingStep();
+  });
+  $("#onboardingSkip").addEventListener("click", completeOnboarding);
+  $("#newChatFromSettings").addEventListener("click", () => setView("chat"));
   $("#addPetButton").addEventListener("click", addPet);
   $("#openHelpButton").addEventListener("click", () => window.open("/help.html", "_blank"));
   $("#addWallpaperButton").addEventListener("click", addWallpaper);
@@ -1262,6 +1789,7 @@ async function boot() {
   try {
     const ping = await api.ping();
     state.version = ping.version ?? "";
+    state.apiVersion = ping.api_version ?? "";
     setStatus(true, `已连接 · 端口 ${ping.port ?? location.port}`);
   } catch (error) {
     setStatus(false, "Core 未连接");
@@ -1270,7 +1798,7 @@ async function boot() {
     );
   }
 
-  await Promise.all([loadModels(), loadAiModels(), loadBackends(), loadCharacters()]);
+  await Promise.all([loadModels(), loadAiModels(), loadBackends(), loadCharacters(), loadPresets()]);
   syncCharacterSelect();
 
   const conversation = activeConversation();
@@ -1290,6 +1818,16 @@ async function boot() {
   renderThread();
   renderRecent();
   setView("chat");
+
+  try {
+    state.appSettings = (await api.settings.get()) || {};
+  } catch {
+    state.appSettings = {};
+  }
+  const forced = new URLSearchParams(location.search).get("onboarding") === "1";
+  if (forced || !state.appSettings.onboarding_completed) {
+    showOnboarding();
+  }
   autoGrow();
   refreshInboxBadge();
   startRealtime();

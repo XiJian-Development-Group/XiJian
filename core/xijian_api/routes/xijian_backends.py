@@ -19,7 +19,7 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
-from xijian_api import keychain
+from xijian_api import backend_presets, keychain
 from xijian_api.config import ModelEntry
 from xijian_api.errors import ApiError
 from xijian_api.stubs import state
@@ -30,6 +30,12 @@ from xijian_api.utils.time import now_ts
 bp = Blueprint("xijian_backends", __name__)
 
 _LOGGER = logging.getLogger("xijian_api.backends")
+
+
+@bp.get("/v1/xijian/backend-presets")
+def list_backend_presets():
+    """预置提供商目录。只读模板，保存仍走 /backends。"""
+    return jsonify({"object": "list", "data": backend_presets.as_payload(), "has_more": False})
 
 #: 模块级迁移守卫：每个进程只跑一次明文 key 迁移。
 _MIGRATED = False

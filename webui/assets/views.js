@@ -66,7 +66,11 @@ export function formatTime(seconds) {
   return `${date.getMonth() + 1}月${date.getDate()}日 ${time}`;
 }
 
-/** 通用表单浮层。fields: [{name,label,type,value,placeholder,options,rows}] */
+/**
+ * 通用表单浮层。
+ * fields: [{name,label,type,value,placeholder,options,rows,hint,onChange}]
+ * type 支持 textarea / select / password / text / note（只显示一行说明，不是输入框）。
+ */
 export function openForm({ title, fields, submitLabel = "保存", onSubmit }) {
   return new Promise((resolve) => {
     const dialog = el("dialog", { class: "sheet" });
@@ -74,6 +78,13 @@ export function openForm({ title, fields, submitLabel = "保存", onSubmit }) {
 
     const body = el("div", { class: "sheet-body" });
     for (const field of fields) {
+      if (field.type === "note") {
+        const wrapper = el("div", { class: "field", "data-field": field.name });
+        const note = el("p", { class: "field-note", text: field.value ?? "" });
+        wrapper.append(note);
+        body.append(wrapper);
+        continue;
+      }
       let input;
       if (field.type === "textarea") {
         input = el("textarea", { class: "text-area", rows: field.rows ?? 4 });
@@ -94,7 +105,15 @@ export function openForm({ title, fields, submitLabel = "保存", onSubmit }) {
         input.value = field.value ?? "";
       }
       inputs.set(field.name, input);
-      body.append(el("div", { class: "field" }, el("label", { text: field.label }), input));
+      const wrapper = el("div", { class: "field", "data-field": field.name });
+      wrapper.append(el("label", { text: field.label }), input);
+      if (field.hint) wrapper.append(el("p", { class: "field-note", text: field.hint }));
+      body.append(wrapper);
+      if (typeof field.onChange === "function") {
+        const notify = () => field.onChange(input.value, inputs, dialog);
+        input.addEventListener("change", notify);
+        if (field.type !== "select") input.addEventListener("input", notify);
+      }
     }
 
     const foot = el(
@@ -116,6 +135,10 @@ export function openForm({ title, fields, submitLabel = "保存", onSubmit }) {
         onClick: () => {
           const values = {};
           for (const [name, input] of inputs) values[name] = input.value.trim();
+          for (const field of fields) {
+            if (field.type === "note") continue;
+            if (typeof field.readValue === "function") values[field.name] = field.readValue(values);
+          }
           dialog.close();
           resolve(values);
         },

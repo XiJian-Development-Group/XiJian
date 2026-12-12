@@ -281,6 +281,36 @@ def help_page() -> Response:
     return response
 
 
+@webui_bp.get("/favicon.ico")
+def favicon() -> Response:
+    """浏览器标签页图标。"""
+    root = webui_dir()
+    if root is None:
+        return Response("", status=404, mimetype="image/x-icon")
+    path = root / "assets/icons/favicon.ico"
+    if not path.exists():
+        return Response("", status=404, mimetype="image/x-icon")
+    response = make_response(send_from_directory(root / "assets/icons", "favicon.ico", conditional=True))
+    response.headers.update(_NO_STORE)
+    return response
+
+
+@webui_bp.get("/apple-touch-icon.png")
+def apple_touch_icon() -> Response:
+    """添加到主屏时用的图标。"""
+    root = webui_dir()
+    if root is None:
+        return Response("", status=404, mimetype="image/png")
+    path = root / "assets/icons/apple-touch-icon.png"
+    if not path.exists():
+        return Response("", status=404, mimetype="image/png")
+    response = make_response(
+        send_from_directory(root / "assets/icons", "apple-touch-icon.png", conditional=True)
+    )
+    response.headers.update(_NO_STORE)
+    return response
+
+
 @webui_bp.get("/assets/<path:relative>")
 def asset(relative: str) -> Response:
     """Serve a static asset from ``webui/assets``.
@@ -308,6 +338,20 @@ def manifest() -> Response:
         "display": "standalone",
         "background_color": "#0f1012",
         "theme_color": "#0f1012",
+        "icons": [
+            {
+                "src": "/assets/icons/icon-192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": "/assets/icons/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+        ],
     }
     response = make_response(jsonify(payload))
     response.headers.update(_NO_STORE)

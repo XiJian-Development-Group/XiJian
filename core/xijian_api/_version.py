@@ -15,9 +15,9 @@ PEP 440 form used in packaging metadata.
 from __future__ import annotations
 
 #: Raw display version from ``Config/Config.json`` → ``Version.CoreApi``.
-CORE_VERSION = 'v2.0.5'
+CORE_VERSION = 'v2.0.6'
 
 #: PEP 440 normalized form (used by pyproject / ``__version__``).
-CORE_VERSION_NORMALIZED = '2.0.5'
+CORE_VERSION_NORMALIZED = '2.0.6'
 
 __all__ = ["CORE_VERSION", "CORE_VERSION_NORMALIZED"]

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>隙间</title>
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/assets/icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
@@ -13,7 +15,10 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-top">
       <div class="brand">
-        <span class="brand-mark">隙</span>
+        <svg class="brand-logo" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2.6" y="4.2" width="7.6" height="15.6" rx="2.4"/>
+          <rect x="13.8" y="4.2" width="7.6" height="15.6" rx="2.4"/>
+        </svg>
         <span class="brand-name">隙间</span>
       </div>
       <button class="icon-button" id="newChatButton" title="新对话" aria-label="新对话">
@@ -179,7 +184,7 @@
       <div class="page-body" id="packsBody"></div>
     </section>
 
-    <!-- 设置 -->
+    <!-- 桌面 -->
     <section class="view" id="view-desktop" hidden>
       <header class="topbar">
         <div class="topbar-identity"><h1 class="page-title">桌面</h1></div>
@@ -190,23 +195,101 @@
       </header>
       <div class="page-body" id="desktopBody"></div>
     </section>
+
+    <!-- 设置 -->
     <section class="view" id="view-settings" hidden>
       <header class="topbar">
         <div class="topbar-identity"><h1 class="page-title">设置</h1></div>
-      </header>
-      <div class="page-body">
-        <div class="group">
-          <div class="group-title">连接</div>
-          <div class="row"><span>服务地址</span><span class="row-value" id="settingsURL">—</span></div>
-          <div class="row"><span>Core 版本</span><span class="row-value" id="settingsVersion">—</span></div>
-          <div class="row"><span>当前模型</span><span class="row-value" id="settingsModel">—</span></div>
+        <div class="topbar-actions">
+          <select id="settingsCategorySelect" class="model-select settings-category-select" aria-label="设置分类"></select>
         </div>
-        <div class="group" id="settingsBackends"></div>
-        <div class="group" id="settingsModels"></div>
-        <div class="group" id="settingsCore"></div>
-        <div class="group">
-          <div class="group-title">帮助</div>
-          <div class="row"><span>使用文档</span><button class="text-button" type="button" id="openHelpButton">打开</button></div>
+      </header>
+      <div class="page-body settings-body">
+        <div class="settings-layout">
+          <nav class="settings-categories" id="settingsCategories" aria-label="设置分类"></nav>
+          <div class="settings-content" id="settingsContent">
+
+            <section class="settings-pane" data-pane="connection">
+              <div class="group">
+                <div class="group-title">连接</div>
+                <div class="row"><span>服务地址</span><span class="row-value" id="settingsURL">—</span></div>
+                <div class="row"><span>Core 版本</span><span class="row-value" id="settingsVersion">—</span></div>
+                <div class="row"><span>当前模型</span><span class="row-value" id="settingsModel">—</span></div>
+                <div class="row"><span>Agent</span><span class="row-value" id="settingsAgent">—</span></div>
+              </div>
+              <div class="group">
+                <div class="group-title">重启 Core</div>
+                <p class="prose" id="restartHint">改了端口、存储目录这类要重启才生效的项后，可以在这里重启 Core。</p>
+                <div class="row-actions">
+                  <button class="button" type="button" id="restartCoreButton">重启 Core</button>
+                </div>
+                <p class="prose" id="restartStatus" hidden></p>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="backends" hidden>
+              <div class="group" id="settingsBackends"></div>
+            </section>
+
+            <section class="settings-pane" data-pane="models" hidden>
+              <div class="group" id="settingsModels"></div>
+            </section>
+
+            <section class="settings-pane" data-pane="core" hidden>
+              <div class="core-layout">
+                <nav class="core-groups" id="coreGroupsNav" aria-label="Core 参数分组"></nav>
+                <div class="group core-group-content" id="settingsCore"></div>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="appearance" hidden>
+              <div class="group">
+                <div class="group-title">语言</div>
+                <div class="row">
+                  <span>界面语言</span>
+                  <select id="languageSelect" class="model-select">
+                    <option value="zh-Hans">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+              </div>
+              <div class="group">
+                <div class="group-title">新人引导</div>
+                <p class="prose">第一次使用的欢迎流程，可以随时重新打开。</p>
+                <div class="row-actions">
+                  <button class="button" type="button" id="replayOnboardingButton">重新查看引导</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="data" hidden>
+              <div class="group">
+                <div class="group-title">数据与日志</div>
+                <div class="row"><span>数据目录</span><span class="row-value" id="settingsDataPath">—</span></div>
+                <div class="row"><span>日志目录</span><span class="row-value" id="settingsLogPath">—</span></div>
+                <div class="row"><span>配置文件</span><span class="row-value" id="settingsConfigPath">—</span></div>
+              </div>
+              <div class="group">
+                <div class="group-title">备份</div>
+                <p class="prose">Core 参数每次第一次改写前会自动留一份 <code>config.toml.bak</code>；在 Core 参数页可以随时恢复。</p>
+                <p class="prose">升级只替换程序文件，聊天记录、角色、记忆和模型都留在原处。</p>
+              </div>
+            </section>
+
+            <section class="settings-pane" data-pane="help" hidden>
+              <div class="group">
+                <div class="group-title">帮助</div>
+                <div class="row"><span>使用文档</span><button class="text-button" type="button" id="openHelpButton">打开</button></div>
+                <div class="row"><span>新建对话</span><button class="text-button" type="button" id="newChatFromSettings">开始</button></div>
+              </div>
+              <div class="group">
+                <div class="group-title">关于</div>
+                <div class="row"><span>Core 版本</span><span class="row-value" id="settingsAboutVersion">—</span></div>
+                <div class="row"><span>API 协议版本</span><span class="row-value" id="settingsAboutApi">—</span></div>
+              </div>
+            </section>
+
+          </div>
         </div>
       </div>
     </section>
@@ -214,6 +297,23 @@
 </div>
 
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<!-- 新人引导 -->
+<div class="onboarding" id="onboarding" hidden>
+  <div class="onboarding-card">
+    <div class="onboarding-head">
+      <h2 class="onboarding-title" id="onboardingTitle">欢迎使用隙间</h2>
+      <p class="onboarding-sub" id="onboardingSub"></p>
+    </div>
+    <div class="onboarding-body" id="onboardingBody"></div>
+    <div class="onboarding-foot">
+      <button class="text-button" type="button" id="onboardingSkip">跳过</button>
+      <span class="onboarding-spacer"></span>
+      <button class="text-button" type="button" id="onboardingBack">上一步</button>
+      <button class="button primary" type="button" id="onboardingNext">下一步</button>
+    </div>
+  </div>
+</div>
 
 <template id="messageTemplate">
   <div class="message">
