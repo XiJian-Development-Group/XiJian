@@ -8,6 +8,7 @@ import { api } from "../assets/api.js";
 
 const originalFetch = globalThis.fetch;
 const APP_SOURCE = readFileSync(new URL("../assets/app.js", import.meta.url), "utf8");
+const CHAT_SOURCE = readFileSync(new URL("../assets/views/chat.js", import.meta.url), "utf8");
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -162,8 +163,9 @@ test("app.js writes messages to the server after the stream ends, not per delta"
 });
 
 test("app.js marks unsynced messages in the thread and retries on entry", () => {
-  assert.match(APP_SOURCE, /message\.unsynced/);
-  assert.match(APP_SOURCE, /badge\.textContent = "未同步"/);
+  // 「未同步」标记画在对话视图里，重试逻辑留在外壳。
+  assert.match(CHAT_SOURCE, /message\.unsynced/);
+  assert.match(CHAT_SOURCE, /text: "未同步"/);
   assert.match(APP_SOURCE, /async function retryConversationSync\(/);
   assert.match(APP_SOURCE, /retryConversationSync\(conversation\)/);
 });

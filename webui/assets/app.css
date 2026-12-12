@@ -1038,3 +1038,52 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.28); }
   }
   .core-group-item { width: auto; }
 }
+
+/* 详情页的子页签：人设 / 形象 / 记忆 / 状态，世界详情同理 */
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 16px;
+  background: var(--hover);
+  border-radius: var(--radius-m);
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: calc(var(--radius-m) - 4px);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover { color: var(--text); }
+
+.tab[aria-selected="true"] {
+  background: var(--bg-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.tab-panel { display: flex; flex-direction: column; gap: 16px; }
+
+/* 3D 舞台容器：渲染逻辑在 stage/ 里接上，这里只定尺寸与降级位置 */
+.stage {
+  position: relative;
+  flex: none;
+  min-height: 220px;
+  border-radius: var(--radius-l);
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.stage[hidden] { display: none; }
+

@@ -2,6 +2,61 @@
 //
 // 浏览器的 WebSocket 不能带 Authorization 头，所以先用会话 cookie 换一张
 // 60 秒的票据，再把票据放进子协议里。断线自动重连，每次重连换新票据。
+//
+// 收消息一侧是事件表：注册过的类型交给对应处理函数，`desktop_pet.*` 这类
+// 带前缀的类型用通配键匹配；没注册的类型只记一条调试日志，不抛错。
+
+/** UI 认识（或明确忽略）的实时事件类型，含通配。 */
+export const EVENT_TYPES = [
+  "auth.ok",
+  "auth.failed",
+  "character.initiated_action",
+  "character.initiated_response",
+  "character.state.changed",
+  "world.event.fired",
+  "world.environment.changed",
+  "call.state_changed",
+  "call.event",
+  "desktop_pet.*",
+  "overload.*",
+];
+
+const WILDCARD = ".*";
+
+function resolveHandler(handlers, type) {
+  if (Object.prototype.hasOwnProperty.call(handlers, type)) return handlers[type];
+  for (const key of Object.keys(handlers)) {
+    if (!key.endsWith(WILDCARD)) continue;
+    const prefix = key.slice(0, key.length - WILDCARD.length + 1);
+    if (type.startsWith(prefix)) return handlers[key];
+  }
+  return null;
+}
+
+/**
+ * 造一个事件分派器。
+ * handlers: { "type": (data, envelope) => void, "prefix.*": (data, envelope) => void }
+ * debug: 未注册事件时调一次，默认 console.debug。
+ * 返回 dispatch(envelope)，true 表示这次事件有人处理。
+ */
+export function createDispatcher(handlers = {}, { debug = null } = {}) {
+  const log = typeof debug === "function" ? debug : (message) => console.debug(message);
+  return function dispatch(envelope) {
+    const type = String(envelope?.type ?? "");
+    if (!type) return false;
+    const handler = resolveHandler(handlers, type);
+    if (typeof handler !== "function") {
+      log(`未注册的实时事件：${type}`);
+      return false;
+    }
+    try {
+      handler(envelope.data ?? {}, envelope);
+    } catch (error) {
+      console.error(`处理实时事件 ${type} 失败`, error);
+    }
+    return true;
+  };
+}
 
 export function connectRealtime({ onEvent, onState }) {
   let socket = null;
