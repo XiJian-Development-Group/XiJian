@@ -70,6 +70,22 @@ os.environ.setdefault("XIJIAN_INITIATED_TICK", "0")
 # must never let it autostart (关闭，测试里由用例自己 start/run_once).
 os.environ.setdefault("XIJIAN_WORLD_DIRECTOR", "0")
 
+# v2 schedulers — all off during tests, same posture as the threads above.
+# v2 调度器 —— 测试期间全部关闭，姿态与上面的线程一致。
+# WorldClock advances time_of_day per tick (设计 §4.4).
+os.environ.setdefault("XIJIAN_WORLD_CLOCK", "0")
+# EnvSimulator drifts weather per tick (设计 §4.4).
+os.environ.setdefault("XIJIAN_ENV_SIM", "0")
+# NPCThinker calls the model for NPC intents (设计 §4.5).
+os.environ.setdefault("XIJIAN_NPC_THINK", "0")
+os.environ.setdefault("XIJIAN_NPC_THINK_SECONDS", "60")
+# Economy tick updates inflation / liquidity (设计 §4.9).
+os.environ.setdefault("XIJIAN_ECONOMY_TICK", "0")
+# Async memory writer and scheduled consolidation (设计 §3.7 / §3.8).
+os.environ.setdefault("XIJIAN_MEMORY_WRITER", "0")
+os.environ.setdefault("XIJIAN_MEMORY_CONSOLIDATE", "0")
+os.environ.setdefault("XIJIAN_MEMORY_CONSOLIDATE_SECONDS", "86400")
+
 from xijian_api import auth  # noqa: E402  (在环境变量设置之后导入)
 from xijian_api.app import create_app  # noqa: E402
 from xijian_api.config import API_VERSION  # noqa: E402

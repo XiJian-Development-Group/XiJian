@@ -424,3 +424,6 @@ installer/.swiftpm/
 # pretrained model weights (>5 GB).  Exclude from git; manage separately.
 deps/
 /build.zip
+
+### Agent worktrees (kanban / parallel development)
+.worktrees/
