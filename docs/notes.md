@@ -1840,3 +1840,12 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 **踩到的坑**：`DispatchSource.makeSignalSource` 在本机（macOS 27.3）创建即 SIGSEGV，崩溃点在 `swift_isUniquelyReferenced`，且发生在 discovery 写盘之后、进入 runloop 之前。改用 C 级 `signal(SIGTERM/SIGINT)` 回调删除 discovery 并退出，问题消失。另外 `NWListener` 想只绑回环时不能同时传 `on:` 与 `requiredLocalEndpoint`，只传后者即可；传 `on:` 会绑到通配地址，局域网可连。
 
 **验证**：`swift test` 7 条（请求解析、查询参数、Content-Length、增量接收、坏请求、响应头）全过；无头模式实测 healthz、401、权限、窗口列表、输入 403/成功分支、discovery 写入与退出清理；`.app` 运行后 `bundle` 字段为 `com.skyc8266.xijian.agent`。通知接口在裸二进制下返回 503（需要 bundle），以 .app 运行才能发系统通知，这一条尚未实发验证（会在用户桌面弹通知，留给他自己点）。
+
+### 实时事件与通知（第三阶段）
+
+- WebSocket 票据：浏览器不能给 WS 请求加 Authorization 头，新增 `POST /v1/xijian/ws-ticket` 换一张 60 秒、一次性的票，放进子协议 `bearer-<ticket>`。`ws_routes` 同时接受主 token 与票据，首帧 `auth` 信封也认票据。
+- Core → Agent：新增 `agent_client.py`，按 `tmp/xijian_agent.json` 找端口、先看 PID 是否活着，再用同一个 Bearer 调 `/v1/agent/notify`。Agent 不在时安静失败。
+- 通知挂在 `publish_event`：所有 `character.initiated_action` 的创建路径都经过这里，放这一处不会漏也不会重复；路由层不再单独发。
+- WebUI 新增 `realtime.js`：拿票据、连 WS、断线指数退避重连（每次换新票）；收到 `character.initiated_action` 刷新角标、弹提示，事件里的角色还不在列表时先补一次角色列表再显示名字（否则只能显示「角色」）。
+
+**验证**：新增 `core/tests/test_realtime_agent.py` 9 条（票据一次性、票据接口鉴权、假 Agent 收到带 Bearer 的通知、Agent 不在返回 false、通知路由校验、publish_event 触发通知）。真链路（Core 18984 + Agent 18597 + 无头浏览器）：WS 认证成功，创建主动动作后角标 1→2、提示显示「林晚：…」，Agent 日志出现 `notify: 隙间 | 晚上海边风大，记得穿外套。`，控制台无报错。

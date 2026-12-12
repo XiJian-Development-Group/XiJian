@@ -86,6 +86,7 @@ struct AgentService {
         let text = body["body"] as? String ?? ""
         let subtitle = body["subtitle"] as? String
 
+        FileHandle.standardError.write(Data("notify: \(title) | \(text)\n".utf8))
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }

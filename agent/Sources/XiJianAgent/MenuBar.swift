@@ -119,7 +119,13 @@ enum Paths {
     static let agentVersion = "2.0.0-alpha.1"
 
     static var supportDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        // 与 Core 一致：设置 XIJIAN_DATA_DIR 时跟随，便于测试隔离。
+        if let override = ProcessInfo.processInfo.environment["XIJIAN_DATA_DIR"], !override.isEmpty {
+            let data = URL(fileURLWithPath: override)
+            // Core 的 tmp 目录是 <数据目录的父目录>/tmp。
+            return data.deletingLastPathComponent()
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/XiJian", isDirectory: true)
     }
 

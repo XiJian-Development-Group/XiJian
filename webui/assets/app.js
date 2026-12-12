@@ -2,6 +2,7 @@
 // 无构建步骤，原生 ES 模块。状态尽量少，能算的都算出来。
 
 import { api, streamChat } from "./api.js";
+import { connectRealtime } from "./realtime.js";
 import {
   openForm,
   createMemoryDialog,
@@ -582,6 +583,52 @@ async function boot() {
   setView("chat");
   autoGrow();
   refreshInboxBadge();
+  startRealtime();
+}
+
+let realtime = null;
+
+function startRealtime() {
+  if (realtime) return;
+  realtime = connectRealtime({
+    onState: (value) => {
+      if (!value.connected) {
+        $("#statusDot").dataset.state = "error";
+      }
+    },
+    onEvent: (envelope) => {
+      const type = envelope.type ?? "";
+      if (type === "auth.ok") {
+        $("#statusDot").dataset.state = "ok";
+        return;
+      }
+      if (type === "character.initiated_action") {
+        const data = envelope.data ?? {};
+        const text = data.payload?.text || data.payload?.message || "想和你说话";
+        const announce = () => {
+          const character = characterByID(data.character_id);
+          const name = character ? characterName(character) : "角色";
+          toast(`${name}：${text}`);
+        };
+        // 事件可能来自一个还没进过列表的新角色，先补一次角色列表再显示名字。
+        if (data.character_id && !characterByID(data.character_id)) {
+          loadCharacters().then(() => {
+            syncCharacterSelect();
+            announce();
+          });
+        } else {
+          announce();
+        }
+        refreshInboxBadge();
+        if (state.view === "inbox") {
+          renderInbox($("#inboxBody"), ctx);
+        }
+      }
+      if (type === "character.state.changed") {
+        if (state.view === "characters") renderCharacterGrid();
+      }
+    },
+  });
 }
 
 // 事件绑定

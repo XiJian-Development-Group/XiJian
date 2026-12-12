@@ -119,6 +119,7 @@ def create_initiated_action():
         )
     except init_stub.InitiatedActionError as exc:
         raise _error(exc)
+
     return jsonify(record), 201
 
 

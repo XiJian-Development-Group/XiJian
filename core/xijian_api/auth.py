@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import atexit
 import functools
+import threading
+import time
 import hmac
 import os
 import secrets
@@ -49,6 +51,13 @@ _LOGGER = get_logger()
 # Module-level singleton (DESIGN §4.2).  Initialised by ``setup_token``.
 # 模块级单例（DESIGN §4.2）。由 ``setup_token`` 初始化。
 _TOKEN: str | None = None
+
+#: 浏览器 WebSocket 用的短时票据。浏览器不能给 WS 请求加 Authorization 头，
+#: 所以先用 cookie 换一张 60 秒的票，再把票放进子协议里。
+#: Short-lived tickets for browser WebSockets, which cannot set headers.
+_WS_TICKETS: dict[str, float] = {}
+_WS_TICKET_TTL = 60.0
+_ws_ticket_lock = threading.Lock()
 
 
 def get_token() -> str | None:
@@ -186,6 +195,39 @@ def setup_token(config: Config) -> str:
     return _TOKEN
 
 
+def issue_ws_ticket() -> str:
+    """签发一张 WebSocket 票据（60 秒内有效）。
+
+    Issue a single-use WebSocket ticket valid for 60 seconds.
+    """
+    ticket = secrets.token_urlsafe(24)
+    now = time.time()
+    with _ws_ticket_lock:
+        # 清掉过期票，避免字典无限增长。
+        for key in [k for k, exp in _WS_TICKETS.items() if exp <= now]:
+            _WS_TICKETS.pop(key, None)
+        _WS_TICKETS[ticket] = now + _WS_TICKET_TTL
+    return ticket
+
+
+def verify_ws_ticket(presented: str) -> bool:
+    """校验并消费一张 WebSocket 票据。
+
+    Validate and consume a WebSocket ticket.
+    """
+    if not presented:
+        return False
+    now = time.time()
+    with _ws_ticket_lock:
+        expires = _WS_TICKETS.pop(presented, None)
+    return expires is not None and expires > now
+
+
+def reset_ws_tickets_for_testing() -> None:
+    with _ws_ticket_lock:
+        _WS_TICKETS.clear()
+
+
 def reset_for_testing() -> None:
     """Reset the module-level token (used by tests).
 
@@ -306,4 +348,6 @@ __all__ = [
     "reset_for_testing",
     "verify_bearer",
     "require_bearer",
+    "issue_ws_ticket",
+    "verify_ws_ticket",
 ]

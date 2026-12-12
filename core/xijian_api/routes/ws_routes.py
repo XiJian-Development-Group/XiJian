@@ -104,6 +104,24 @@ def publish_event(event_type: str, data: dict | None = None) -> None:
     }
     _broadcast(payload)
 
+    # 角色主动来信：所有创建路径都会经过 publish_event，通知放在这里
+    # 不会漏也不会重复（路由层不再单独发）。
+    # Every creation path funnels through publish_event, so notify here.
+    if event_type == "character.initiated_action":
+        try:
+            from xijian_api import agent_client
+
+            data = data or {}
+            text = ""
+            payload_data = data.get("payload") or {}
+            if isinstance(payload_data, dict):
+                text = str(payload_data.get("text") or payload_data.get("message") or "")
+            if not text:
+                text = "想和你说话" if data.get("kind") == "voice_call" else "发来一条消息"
+            agent_client.notify("隙间", text)
+        except Exception:  # noqa: BLE001 - 通知失败不影响事件
+            pass
+
 
 # ---------------------------------------------------------------------------
 # 认证辅助
@@ -128,7 +146,12 @@ def _check_bearer_header() -> bool:
             presented = proto[len("bearer-"):]
         elif proto.startswith("bearer."):
             presented = proto[len("bearer."):]
-        if presented and auth.constant_time_eq(presented, expected):
+        if not presented:
+            continue
+        if auth.constant_time_eq(presented, expected):
+            return True
+        # 浏览器不能给 WS 请求加 Authorization 头，改用短时票据。
+        if auth.verify_ws_ticket(presented):
             return True
     return False
 
@@ -194,8 +217,12 @@ def ws_endpoint(ws):
                     msg = json.loads(first)
                 except json.JSONDecodeError:
                     msg = {}
-                if msg.get("type") == "auth" and msg.get("token") is not None \
-                        and auth.constant_time_eq(str(msg.get("token")), auth.get_token() or ""):
+                presented = None if msg.get("token") is None else str(msg.get("token"))
+                accepted = bool(presented) and (
+                    auth.constant_time_eq(presented or "", auth.get_token() or "")
+                    or auth.verify_ws_ticket(presented or "")
+                )
+                if msg.get("type") == "auth" and accepted:
                     sub.authed = True
                     _send(ws, _envelope("auth.ok"))
 
