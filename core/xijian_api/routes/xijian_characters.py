@@ -35,10 +35,26 @@ from xijian_api.stubs import safety as prot_stub
 bp = Blueprint("xijian_characters", __name__)
 
 
+def _character_error(exc: chars_stub.CharacterError) -> ApiError:
+    """Translate a stub-level :class:`CharacterError` into an ApiError.
+
+    ``code`` / ``param`` travel verbatim so clients can branch on the
+    stable identifiers (e.g. ``world_not_found``).
+    把存根层的 :class:`CharacterError` 转成 ApiError；
+    ``code`` / ``param`` 原样透传，客户端可据稳定标识分支（如
+    ``world_not_found``）。
+    """
+    return ApiError(400, str(exc), "invalid_request_error",
+                    code=exc.code, param=exc.param)
+
+
 @bp.post("/v1/xijian/characters")
 def create_character():
     payload = request.get_json(silent=True) or {}
-    record = chars_stub.create(payload)
+    try:
+        record = chars_stub.create(payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
     return jsonify(record), 201
 
 
@@ -57,7 +73,10 @@ def get_character(character_id: str):
 
 @bp.patch("/v1/xijian/characters/<character_id>")
 def patch_character(character_id: str):
-    record = chars_stub.update(character_id, request.get_json(silent=True) or {})
+    try:
+        record = chars_stub.update(character_id, request.get_json(silent=True) or {})
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
     if record is None:
         raise ApiError(404, "character not found", "not_found_error", code="character_not_found")
     return jsonify(record)

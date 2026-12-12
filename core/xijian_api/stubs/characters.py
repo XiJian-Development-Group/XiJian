@@ -27,6 +27,65 @@ from xijian_api.utils.time import now_ts
 DEFAULT_CHARACTER_ID = "char_yuki"
 
 
+class CharacterError(ValueError):
+    """Raised on character validation errors. 角色校验失败时抛出。
+
+    ``code`` and ``param`` are stable identifiers: the route layer
+    copies them verbatim into the API error envelope, and clients /
+    tests branch on them.
+    ``code`` 与 ``param`` 是稳定标识：路由层原样复制进 API 错误信封，
+    客户端与测试据此分支。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "character_error",
+        param: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.param = param
+
+
+def _optional_str(raw: Any) -> str | None:
+    """Normalise an optional string field. 归一可选字符串字段。
+
+    ``None`` and the empty string both mean “not set” and collapse to
+    ``None``; anything else is coerced with :class:`str`.
+    ``None`` 与空串都表示「未设置」，归一为 ``None``；其余转成 ``str``。
+    """
+    if raw is None:
+        return None
+    text = raw if isinstance(raw, str) else str(raw)
+    return text or None
+
+
+def _assert_world_exists(world_id: str | None) -> None:
+    """Validate ``assigned_world`` against the world table.
+
+    Raises :class:`CharacterError` with ``code="world_not_found"`` and
+    ``param="assigned_world"`` when the id does not resolve.  An empty
+    or missing id is legal — it means “not bound”.
+    校验 ``assigned_world``：指向不存在的世界时抛
+    ``code="world_not_found"``、``param="assigned_world"`` 的
+    :class:`CharacterError`。空值合法，表示未绑定。
+    """
+    if not world_id:
+        return
+    # Lazy import — worlds imports this module back for binding cleanup.
+    # 惰性导入 —— worlds 反向导入本模块做绑定清理。
+    from xijian_api.stubs import worlds as worlds_stub
+
+    if worlds_stub.get(world_id) is None:
+        raise CharacterError(
+            f"world {world_id!r} not found",
+            code="world_not_found",
+            param="assigned_world",
+        )
+
+
 def seed_default() -> None:
     """Populate the canonical demo character ``char_yuki``.
 
@@ -81,14 +140,32 @@ def _normalise_speech_style(raw: Any) -> dict:
 
 
 def create(payload: dict) -> dict:
-    """Create a new character record. 创建新的人物记录。"""
+    """Create a new character record. 创建新的人物记录。
+
+    Beyond the v1 fields this accepts the world-facing ones
+    (``description`` / ``language_style`` / ``assigned_world`` /
+    ``avatar_url`` / ``current_poi_id``) because the chat pipeline
+    reads them (design §5.1/§5.3).  ``assigned_world`` must reference
+    an existing world, otherwise :class:`CharacterError` is raised.
+    除 v1 字段外还接受面向世界的 ``description`` / ``language_style`` /
+    ``assigned_world`` / ``avatar_url`` / ``current_poi_id``，聊天管线会读
+    这些字段（设计 §5.1/§5.3）。``assigned_world`` 必须指向已存在的世界，
+    否则抛 :class:`CharacterError`。
+    """
+    assigned_world = _optional_str(payload.get("assigned_world"))
+    _assert_world_exists(assigned_world)
     character_id = gen_character_id()
     record = {
         "id": character_id,
         "object": "character",
         "name": payload.get("name", "Unnamed"),
         "display_name": payload.get("display_name", payload.get("name", "Unnamed")),
+        "description": _optional_str(payload.get("description")) or "",
         "persona_doc": payload.get("persona_doc", ""),
+        "language_style": _optional_str(payload.get("language_style")) or "",
+        "assigned_world": assigned_world,
+        "avatar_url": _optional_str(payload.get("avatar_url")),
+        "current_poi_id": _optional_str(payload.get("current_poi_id")),
         "voice_profile": payload.get("voice_profile"),
         # 语感层（A2）：角色自己的说话方式约束，见 stubs/speech_style.py
         "speech_style": _normalise_speech_style(payload.get("speech_style")),
@@ -112,19 +189,78 @@ def get(character_id: str) -> dict | None:
     return state.characters.get(character_id)
 
 
+#: Text fields ``update`` stores as plain strings (empty string when cleared).
+#: ``update`` 以普通字符串保存的文本字段（清空时写空串）。
+_UPDATABLE_TEXT_FIELDS = ("description", "language_style")
+
+#: Optional fields ``update`` accepts ``None`` for (``None`` clears them).
+#: ``update`` 接受 ``None`` 的可选字段（传 ``None`` 即清空）。
+_UPDATABLE_OPTIONAL_FIELDS = ("assigned_world", "avatar_url", "current_poi_id")
+
+
 def update(character_id: str, patch: dict) -> dict | None:
-    """Update a character record with patch fields. 用补丁字段更新人物记录。"""
+    """Update a character record with patch fields. 用补丁字段更新人物记录。
+
+    The world-facing fields are honoured too: ``description`` /
+    ``language_style`` take strings, and ``assigned_world`` /
+    ``avatar_url`` / ``current_poi_id`` accept ``None`` to clear.
+    ``assigned_world`` is validated before anything is written, so a
+    rejected patch leaves the record untouched.
+    同样处理面向世界的字段：``description`` / ``language_style`` 收字符串，
+    ``assigned_world`` / ``avatar_url`` / ``current_poi_id`` 传 ``None`` 即清空。
+    ``assigned_world`` 在写入前校验，被拒的补丁不会改动记录。
+    """
     record = state.characters.get(character_id)
     if record is None:
         return None
+    # Validate before mutating so a rejected binding is a no-op.
+    # 先校验再写，绑定被拒时记录保持原样。
+    if "assigned_world" in patch:
+        assigned_world = _optional_str(patch["assigned_world"])
+        _assert_world_exists(assigned_world)
     for key in ("name", "display_name", "persona_doc", "voice_profile",
                 "default_emotion", "tags"):
         if key in patch:
             record[key] = patch[key]
+    for key in _UPDATABLE_TEXT_FIELDS:
+        if key in patch:
+            record[key] = _optional_str(patch[key]) or ""
+    for key in _UPDATABLE_OPTIONAL_FIELDS:
+        if key in patch:
+            record[key] = _optional_str(patch[key])
     if "speech_style" in patch:
         record["speech_style"] = _normalise_speech_style(patch["speech_style"])
     record["updated_at"] = now_ts()
+    # DictDB: an in-place mutation must be written back to persist.
+    # DictDB：原地修改必须显式写回才落盘。
+    state.characters[character_id] = record
     return record
+
+
+def clear_world_bindings(world_id: str) -> int:
+    """Clear ``assigned_world`` on every character bound to ``world_id``.
+
+    Called when a world is reset or deleted: the character records and
+    their memories stay intact, only the binding is dropped.  Returns
+    the number of characters that were bound to the world.
+    把所有 ``assigned_world == world_id`` 的角色的绑定清空并落盘。
+    世界重置或删除时调用：角色记录与其记忆保留，只解除绑定。
+    返回受影响角色数。
+    """
+    if not world_id:
+        return 0
+    affected = 0
+    for character_id in list(state.characters.keys()):
+        record = state.characters.get(character_id)
+        if not record or record.get("assigned_world") != world_id:
+            continue
+        record["assigned_world"] = None
+        record["updated_at"] = now_ts()
+        # DictDB: explicit write-back is what reaches SQLite.
+        # DictDB：显式写回才落到 SQLite。
+        state.characters[character_id] = record
+        affected += 1
+    return affected
 
 
 def delete(character_id: str) -> bool:
@@ -736,8 +872,10 @@ def clear_asset_cache(character_id: str) -> int:
 
 __all__ = [
     "DEFAULT_CHARACTER_ID",
+    "CharacterError",
     "seed_default", "create", "list_all", "get",
     "update", "delete", "set_loaded", "get_state", "update_state",
+    "clear_world_bindings",
     # A3-01 resource table CRUD
     "create_model", "list_models", "get_model", "update_model", "delete_model",
     "set_active_model", "get_active_model", "auto_load_active_models",
