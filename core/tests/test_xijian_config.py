@@ -120,3 +120,91 @@ def test_empty_patch_rejected(client, config_file):
     response = client.patch("/v1/xijian/config", json={"values": {}})
     assert response.status_code == 400
     assert response.get_json()["error"]["code"] == "empty_patch"
+
+
+def test_get_exposes_every_field_with_metadata(client, config_file):
+    _auth(client)
+    body = client.get("/v1/xijian/config").get_json()
+    assert len(body["groups"]) >= 8
+    total = sum(len(group["fields"]) for group in body["groups"])
+    assert total >= 40
+    for group in body["groups"]:
+        assert group["title"] and group["description"]
+        for field in group["fields"]:
+            assert field["key"] and field["label"] and field["description"]
+            assert "default" in field and "value" in field
+
+
+def test_secret_is_masked_and_kept_when_blank(client, config_file):
+    config_file.write_text(
+        SAMPLE + '\n[backends.openai]\napi_key = "sk-test-123"\n', encoding="utf-8"
+    )
+    _auth(client)
+    body = client.get("/v1/xijian/config").get_json()
+    assert body["values"]["backends.openai.api_key"] == ""
+    assert "sk-test-123" not in str(body)
+    field = next(
+        item
+        for group in body["groups"]
+        for item in group["fields"]
+        if item["key"] == "backends.openai.api_key"
+    )
+    assert field["has_value"] is True
+
+    # 留空提交 = 保持原值
+    client.patch("/v1/xijian/config", json={"values": {"backends.openai.api_key": ""}})
+    data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    assert data["backends"]["openai"]["api_key"] == "sk-test-123"
+
+
+def test_reset_single_field(client, config_file):
+    _auth(client)
+    client.patch("/v1/xijian/config", json={"values": {"features.rate_limit": True}})
+    body = client.patch(
+        "/v1/xijian/config", json={"values": {}, "reset": ["features.rate_limit"]}
+    ).get_json()
+    assert body["applied"]["features.rate_limit"] is False
+    assert body["values"]["features.rate_limit"] is False
+    data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    assert data["features"]["rate_limit"] is False
+
+
+def test_reset_all_restores_defaults_and_keeps_models(client, config_file):
+    _auth(client)
+    client.patch(
+        "/v1/xijian/config",
+        json={"values": {"server.port": 18777, "features.rate_limit": True}},
+    )
+    body = client.post("/v1/xijian/config/reset-all").get_json()
+    assert body["values"]["server.port"] == 18500
+    assert body["values"]["features.rate_limit"] is False
+    data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    assert data["models"][0]["id"] == "keep-me"
+
+
+def test_restore_backup(client, config_file):
+    _auth(client)
+    # 第一次写入时生成 .bak（原文件）
+    client.patch("/v1/xijian/config", json={"values": {"server.port": 18666}})
+    client.patch("/v1/xijian/config", json={"values": {"server.port": 18777}})
+    body = client.post("/v1/xijian/config/restore-backup").get_json()
+    assert body["values"]["server.port"] == 18500
+    data = tomllib.loads(config_file.read_text(encoding="utf-8"))
+    assert data["server"]["port"] == 18500
+    assert config_file.with_name("config.toml.before-restore").exists()
+
+
+def test_restore_backup_without_file(client, config_file):
+    _auth(client)
+    response = client.post("/v1/xijian/config/restore-backup")
+    assert response.status_code == 404
+    assert response.get_json()["error"]["code"] == "backup_not_found"
+
+
+def test_string_list_accepts_comma_or_lines(client, config_file):
+    _auth(client)
+    body = client.patch(
+        "/v1/xijian/config",
+        json={"values": {"backends.chat.fallbacks": "gguf, openai\nmock"}},
+    ).get_json()
+    assert body["values"]["backends.chat.fallbacks"] == ["gguf", "openai", "mock"]

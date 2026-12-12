@@ -1906,3 +1906,17 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - 新增 `webui/help.html`：启动方式、每个页面的操作、命令行、数据与日志位置、常见问题（Core 没运行、端口占用、模型 404、Agent 权限、安装失败、回滚、缓存）。路由 `/help.html` 与会话无关，直接可看。
 
 **验证**：Core 新增 `test_xijian_config.py` 9 条（读取、写回保留 models、类型/范围校验、同值不写、备份文件、空补丁、未知字段）；`test_webui.py` 增加 help 页 200。安装器 Swift 测试 7 条（含 Agent 必须落在 Core 内、旧位置被清掉、plist 指向新路径）。Playwright 实跑设置页：读到端口 18500、改最大生成长度保存成功、接口回读到 2048、帮助页从按钮打开且包含「常见问题」，控制台零报错。Core 全量 2456 passed。
+
+### Core 配置补全（v2.0.3）
+
+- 字段清单从路由里搬到 `core/xijian_api/config_schema.py`：9 组 50 项，每项带类型、范围、默认值、是否需重启、一句说明。路由与 WebUI 都从这份清单生成，以后加配置项只改一处。
+- 新增类型：`path`、`string_list`（逗号或换行分隔）、`json`（对象）、`nullable_int`、`secret`、`readonly`。`secret` 在 GET 里只返回空串加 `has_value`，界面拿不到明文，提交空串表示保持原值。
+- `PATCH /v1/xijian/config` 额外接受 `reset: [key]`，把指定项写回默认值；`POST /reset-all` 把全部可编辑项写回默认值（保留 `[[models]]`）；`POST /restore-backup` 用 `config.toml.bak` 覆盖，覆盖前把当前文件存成 `config.toml.before-restore`。
+- TOML 没有 null：`nullable_int` 的默认值是不写这个键，`reset` 时用 `_unset` 删除，避免 `tomli_w` 因 `None` 抛 `TypeError`。
+- 设置页重写「Core 配置」：分组折叠、搜索框、每项名称/键名/说明/默认值、「需重启」标记、单项「恢复默认」、底部「保存改动」只提交有变化的项，另有「全部恢复默认」「从备份恢复」，两个整体操作都有确认框。
+- `core/tests/test_config_schema.py` 5 条守住结构：每个键只属于一组、server/auth/storage 的默认值与 dataclass 一致、后端默认值与出厂 config.toml 一致、字段类型合法。
+- `test_xijian_config.py` 增加 8 条：分组与字段数量、secret 遮蔽与留空保持、单项恢复、全部恢复（models 保留）、从备份恢复、无备份 404、字符串列表解析。
+
+**验证**：Core 全量 2468 passed。Playwright 实跑：9 组、49 个可编辑控件，搜索 gguf 命中 1 组 3 项，改 GGUF 线程保存后回读 4，单项恢复回 0，布尔项改开再恢复回 false，从备份恢复端口回 18500，全部恢复把 tier 从 high 改回 medium、端口回 18500，只读项显示协议版本，控制台零报错。
+
+**没验的**：没有在真机上点 GUI 安装器的窗口；恢复后需要手动 `xijian restart` 的完整链路只验了提示文案与接口返回值。

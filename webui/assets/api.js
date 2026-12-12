@@ -49,7 +49,12 @@ export const api = {
   },
   config: {
     get: () => request("/v1/xijian/config"),
-    patch: (values) => request("/v1/xijian/config", { method: "PATCH", body: jsonBody({ values }) }),
+    patch: (values, reset = []) => request("/v1/xijian/config", {
+      method: "PATCH",
+      body: jsonBody({ values, reset }),
+    }),
+    resetAll: () => request("/v1/xijian/config/reset-all", { method: "POST", body: "{}" }),
+    restoreBackup: () => request("/v1/xijian/config/restore-backup", { method: "POST", body: "{}" }),
   },
   desktop: {
     pets: {

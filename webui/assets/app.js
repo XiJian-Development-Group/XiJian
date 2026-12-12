@@ -35,6 +35,7 @@ const state = {
   pets: [],
   wallpapers: [],
   coreConfig: null,
+  coreConfigFilter: "",
   currentCharacterID: null,
   conversations: [],
   activeConversationID: null,
@@ -560,9 +561,9 @@ async function loadCoreConfig() {
 function renderCoreSettings() {
   const box = $("#settingsCore");
   box.textContent = "";
-  box.append(groupTitle("Core 配置"));
   const config = state.coreConfig;
   if (!config) {
+    box.append(groupTitle("Core 配置"));
     const empty = document.createElement("p");
     empty.className = "prose";
     empty.textContent = "读不到 config.toml。确认 Core 是以安装版运行，或检查数据目录里的配置文件。";
@@ -570,60 +571,200 @@ function renderCoreSettings() {
     return;
   }
 
-  const hint = document.createElement("p");
-  hint.className = "prose";
+  const head = document.createElement("div");
+  head.className = "config-head";
+  const hint = document.createElement("div");
+  hint.className = "config-path";
   hint.textContent = `配置文件：${config.path}`;
-  box.append(hint);
+  const actions = document.createElement("div");
+  actions.className = "config-actions";
+  actions.append(
+    smallButton("全部恢复默认", resetAllCoreConfig),
+    smallButton("从备份恢复", restoreCoreConfigBackup),
+  );
+  head.append(hint, actions);
+  box.append(head);
 
-  for (const [key, spec] of Object.entries(config.fields)) {
-    const value = config.values[key];
-    const field = document.createElement("div");
-    field.className = "field";
-    const label = document.createElement("label");
-    label.textContent = spec.label || key;
-    field.append(label);
+  const search = document.createElement("input");
+  search.className = "text-input config-search";
+  search.type = "search";
+  search.placeholder = "搜索参数（名称、键名、说明）";
+  search.value = state.coreConfigFilter ?? "";
+  search.addEventListener("input", () => {
+    state.coreConfigFilter = search.value;
+    renderCoreSettings();
+  });
+  box.append(search);
 
+  const needle = (state.coreConfigFilter ?? "").trim().toLowerCase();
+  let shown = 0;
+  for (const group of config.groups) {
+    const fields = group.fields.filter((field) => {
+      if (!needle) return true;
+      return [field.label, field.key, field.description, group.title]
+        .filter(Boolean)
+        .some((text) => String(text).toLowerCase().includes(needle));
+    });
+    if (fields.length === 0) continue;
+    shown += fields.length;
+
+    const details = document.createElement("details");
+    details.className = "config-group";
+    details.open = true;
+    const summary = document.createElement("summary");
+    const title = document.createElement("span");
+    title.className = "config-group-title";
+    title.textContent = group.title;
+    const count = document.createElement("span");
+    count.className = "config-group-count";
+    count.textContent = `${fields.length} 项`;
+    summary.append(title, count);
+    details.append(summary);
+
+    if (group.description) {
+      const desc = document.createElement("p");
+      desc.className = "config-group-desc";
+      desc.textContent = group.description;
+      details.append(desc);
+    }
+
+    for (const spec of fields) {
+      details.append(configFieldRow(spec, config.values[spec.key]));
+    }
+    box.append(details);
+  }
+
+  if (shown === 0) {
+    const none = document.createElement("p");
+    none.className = "prose";
+    none.textContent = "没有匹配的参数。";
+    box.append(none);
+  }
+
+  const footer = document.createElement("div");
+  footer.className = "config-footer";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "button primary";
+  save.textContent = "保存改动";
+  save.addEventListener("click", saveCoreConfig);
+  footer.append(save);
+  const dirty = document.createElement("span");
+  dirty.className = "field-note";
+  dirty.textContent = "只提交有变化的项；密钥留空表示保持原值";
+  footer.append(dirty);
+  box.append(footer);
+}
+
+function configFieldRow(spec, current) {
+  const row = document.createElement("div");
+  row.className = "config-field";
+
+  const info = document.createElement("div");
+  info.className = "config-field-info";
+  const label = document.createElement("div");
+  label.className = "config-field-label";
+  label.textContent = spec.label || spec.key;
+  if (spec.restart) {
+    const badge = document.createElement("span");
+    badge.className = "config-badge";
+    badge.textContent = "需重启";
+    label.append(badge);
+  }
+  const key = document.createElement("code");
+  key.className = "config-field-key";
+  key.textContent = spec.key;
+  const desc = document.createElement("div");
+  desc.className = "config-field-desc";
+  desc.textContent = spec.description || "";
+  const def = document.createElement("div");
+  def.className = "config-field-default";
+  def.textContent = `默认：${formatConfigValue(spec.default, spec)}`;
+  info.append(label, key, desc, def);
+
+  const control = document.createElement("div");
+  control.className = "config-field-control";
+
+  if (spec.type === "readonly") {
+    const value = document.createElement("span");
+    value.className = "config-readonly";
+    value.textContent = formatConfigValue(current, spec);
+    control.append(value);
+  } else {
     let input;
-    if (spec.type === "enum" || spec.type === "bool") {
+    if (spec.type === "bool" || spec.type === "enum") {
       input = document.createElement("select");
       input.className = "text-input";
-      const options = spec.type === "bool" ? [
-        { value: "true", text: "开启" },
-        { value: "false", text: "关闭" },
-      ] : spec.values.map((item) => ({ value: item, text: item }));
+      const options = spec.type === "bool"
+        ? [{ value: "true", text: "开启" }, { value: "false", text: "关闭" }]
+        : spec.values.map((item) => ({ value: item, text: item }));
       for (const option of options) {
         const node = document.createElement("option");
         node.value = option.value;
         node.textContent = option.text;
         input.append(node);
       }
-      input.value = spec.type === "bool" ? String(Boolean(value)) : String(value ?? options[0].value);
+      input.value = spec.type === "bool" ? String(Boolean(current)) : String(current ?? options[0].value);
+    } else if (spec.type === "json") {
+      input = document.createElement("textarea");
+      input.className = "text-input config-json";
+      input.rows = 2;
+      input.value = current && Object.keys(current).length ? JSON.stringify(current) : "";
+      input.placeholder = "{}";
     } else {
       input = document.createElement("input");
       input.className = "text-input";
-      input.type = "number";
-      if (spec.min !== undefined) input.min = spec.min;
-      if (spec.max !== undefined) input.max = spec.max;
-      input.value = value ?? "";
+      if (spec.type === "int" || spec.type === "nullable_int") {
+        input.type = "number";
+        if (spec.min !== undefined) input.min = spec.min;
+        if (spec.max !== undefined) input.max = spec.max;
+      } else if (spec.type === "secret") {
+        input.type = "password";
+        input.placeholder = spec.has_value ? "已设置，留空保持不变" : "未设置";
+      } else {
+        input.type = "text";
+      }
+      if (spec.type === "string_list") {
+        input.value = Array.isArray(current) ? current.join(", ") : (current ?? "");
+        input.placeholder = "逗号分隔，留空表示不回退";
+      } else {
+        input.value = current ?? "";
+      }
     }
-    input.dataset.key = key;
-    if (spec.restart) {
-      const note = document.createElement("span");
-      note.className = "field-note";
-      note.textContent = "修改后需要重启 Core";
-      field.append(input, note);
-    } else {
-      field.append(input);
-    }
-    box.append(field);
+    input.dataset.key = spec.key;
+    control.append(input);
+
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "text-button";
+    reset.textContent = "恢复默认";
+    reset.addEventListener("click", () => resetCoreField(spec.key));
+    control.append(reset);
   }
 
-  const save = document.createElement("button");
-  save.type = "button";
-  save.className = "button primary";
-  save.textContent = "保存配置";
-  save.addEventListener("click", saveCoreConfig);
-  box.append(save);
+  row.append(info, control);
+  return row;
+}
+
+function formatConfigValue(value, spec) {
+  if (spec.type === "secret") return "未设置";
+  if (value === null || value === undefined || value === "") return "空";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "无";
+  if (typeof value === "object") return Object.keys(value).length ? JSON.stringify(value) : "空";
+  if (typeof value === "boolean") return value ? "开启" : "关闭";
+  return `${value}${spec.unit ? ` ${spec.unit}` : ""}`;
+}
+
+function coreConfigPayloadValue(input, spec) {
+  const raw = input.value;
+  if (spec.type === "bool") return raw === "true";
+  if (spec.type === "int") return Number.parseInt(raw, 10);
+  if (spec.type === "nullable_int") return raw === "" ? null : Number.parseInt(raw, 10);
+  if (spec.type === "string_list") {
+    return raw.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean);
+  }
+  if (spec.type === "json") return raw.trim() === "" ? {} : JSON.parse(raw);
+  return raw;
 }
 
 async function saveCoreConfig() {
@@ -632,15 +773,78 @@ async function saveCoreConfig() {
   for (const input of $("#settingsCore").querySelectorAll("[data-key]")) {
     const key = input.dataset.key;
     const spec = state.coreConfig.fields[key];
-    values[key] = spec.type === "bool" ? input.value === "true" : input.value;
+    if (!spec || spec.type === "readonly") continue;
+    if (spec.type === "secret" && input.value === "") continue;
+    let value;
+    try {
+      value = coreConfigPayloadValue(input, spec);
+    } catch {
+      toast(`${spec.label || key}：JSON 格式不对`, "error");
+      return;
+    }
+    const before = state.coreConfig.values[key];
+    const same = JSON.stringify(before ?? null) === JSON.stringify(value ?? null);
+    if (!same) values[key] = value;
+  }
+  if (Object.keys(values).length === 0) {
+    toast("没有改动");
+    return;
   }
   try {
     const result = await api.config.patch(values);
     state.coreConfig = { ...state.coreConfig, values: result.values };
     toast(result.restart_required ? "配置已保存，重启 Core 后生效" : "配置已保存");
+    await loadCoreConfig();
     renderCoreSettings();
   } catch (error) {
     toast(`保存失败：${error.message}`, "error");
+  }
+}
+
+async function resetCoreField(key) {
+  if (!state.coreConfig) return;
+  const spec = state.coreConfig.fields[key];
+  try {
+    const result = await api.config.patch({}, [key]);
+    toast(
+      result.restart_required
+        ? `${spec?.label || key} 已恢复默认值，重启 Core 后生效`
+        : `${spec?.label || key} 已恢复默认值`,
+    );
+    await loadCoreConfig();
+    renderCoreSettings();
+  } catch (error) {
+    toast(`恢复失败：${error.message}`, "error");
+  }
+}
+
+async function resetAllCoreConfig() {
+  if (!state.coreConfig) return;
+  if (!confirm("把所有 Core 配置改回默认值？密钥也会被清空，当前文件会先留一份 config.toml.bak。")) {
+    return;
+  }
+  try {
+    await api.config.resetAll();
+    toast("已恢复全部默认值，重启 Core 后生效");
+    await loadCoreConfig();
+    renderCoreSettings();
+  } catch (error) {
+    toast(`恢复失败：${error.message}`, "error");
+  }
+}
+
+async function restoreCoreConfigBackup() {
+  if (!state.coreConfig) return;
+  if (!confirm("用 config.toml.bak 覆盖当前配置？当前文件会先存为 config.toml.before-restore。")) {
+    return;
+  }
+  try {
+    await api.config.restoreBackup();
+    toast("已从备份恢复，重启 Core 后生效");
+    await loadCoreConfig();
+    renderCoreSettings();
+  } catch (error) {
+    toast(`恢复失败：${error.message}`, "error");
   }
 }
 
