@@ -1827,3 +1827,16 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 不执行也能生效，下次登录时 launchd 会自动加载。验证：`xijian status` 应显示「运行中」和端口 18500。
 
 **构建期签名**：本轮 PyInstaller 仍是 ad-hoc 签名，正式签名随安装器一起做（设计文档里那条不变）。
+
+### Agent：原生能力进程（第二阶段）
+
+- 新增 `agent/`（SwiftPM，无第三方依赖）：`XiJianAgent` 可执行文件，`LSUIElement`，菜单栏常驻，不占 Dock。
+- HTTP 只监听 127.0.0.1（`requiredLocalEndpoint` 指定，实测 `lsof` 是 `127.0.0.1:<port>`，从局域网 IP 连返回 000）。鉴权用 Core 的 token（`--token-file` 或 `XIJIAN_TOKEN_FILE`），`/healthz` 免验。
+- 接口：`/v1/agent/permissions`、`/permissions/request`、`/permissions/open`、`/notify`、`/screen/windows`、`/input/{key,type,mouse}`。输入类接口在未授权辅助功能时返回 403。
+- 菜单：打开隙间（探测 Core discovery 的 `/healthz`）、辅助功能与屏幕录制状态、通知设置、版本、退出。每 5 秒刷新一次。
+- 构建签名：`agent/build-agent.sh` 输出 `dist/隙间 Agent.app`，用 ServBay 证书（指纹 `64C6…76D5`）签内层二进制与外层 bundle，`valid on disk` + `satisfies its Designated Requirement`。
+- LaunchAgent 模板 `scripts/launchd/com.skyc8266.xijian.agent.plist`，装 .app 时替换路径。
+
+**踩到的坑**：`DispatchSource.makeSignalSource` 在本机（macOS 27.3）创建即 SIGSEGV，崩溃点在 `swift_isUniquelyReferenced`，且发生在 discovery 写盘之后、进入 runloop 之前。改用 C 级 `signal(SIGTERM/SIGINT)` 回调删除 discovery 并退出，问题消失。另外 `NWListener` 想只绑回环时不能同时传 `on:` 与 `requiredLocalEndpoint`，只传后者即可；传 `on:` 会绑到通配地址，局域网可连。
+
+**验证**：`swift test` 7 条（请求解析、查询参数、Content-Length、增量接收、坏请求、响应头）全过；无头模式实测 healthz、401、权限、窗口列表、输入 403/成功分支、discovery 写入与退出清理；`.app` 运行后 `bundle` 字段为 `com.skyc8266.xijian.agent`。通知接口在裸二进制下返回 503（需要 bundle），以 .app 运行才能发系统通知，这一条尚未实发验证（会在用户桌面弹通知，留给他自己点）。
