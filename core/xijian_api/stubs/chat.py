@@ -52,6 +52,7 @@ The pipeline is opt-in.  Existing callers that don't pass
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Iterator
 
 from flask import current_app, jsonify
@@ -77,6 +78,9 @@ from xijian_api.stubs import memory as memory_stub
 from xijian_api.stubs import safety as safety_stub
 from xijian_api.stubs import safety_ai as safety_ai_stub
 from xijian_api.utils.ids import gen_chat_id
+
+
+_LOGGER = logging.getLogger("xijian_api.chat")
 
 
 # ---------------------------------------------------------------------------
@@ -857,6 +861,7 @@ def _run_recall_pipeline(
     character_id: str | None,
     params: GenerationParams,
     audit_response: bool,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Drive the forced-recall pipeline and return the OAI envelope.
 
@@ -968,7 +973,57 @@ def _run_recall_pipeline(
     last_response["xijian"]["recall"]["regenerations"] = regenerations
     if last_audit is not None:
         last_response["xijian"]["audit"] = last_audit
+    # 引用落库（设计 §3.6）：收尾把本轮实际引用的记忆写进 memory_citations。
+    # 只记事实，不改审查 / 重生成逻辑 —— 审查看的是「有没有编造」，这张表
+    # 看的是「回复到底用了哪些记忆」。
+    _record_recall_citations(
+        last_response, character_id=character_id, session_id=session_id
+    )
     return last_response
+
+
+def _record_recall_citations(
+    response: dict[str, Any],
+    *,
+    character_id: str | None,
+    session_id: str | None = None,
+) -> dict | None:
+    """Persist the memory citations of one completed recall response.
+
+    把一次召回回复引用的记忆落进 ``memory_citations``。来源两处：
+
+    * ``xijian.recall.citations`` —— 模型通过 ``recall_memory`` 工具显式
+      取回并引用的条目，记 ``direct``；
+    * ``xijian.context`` 里注入的长期 / 短期记忆，记 ``inferred`` ——
+      模型见过它们但没显式引用，属于「可能影响回复」的那一类。
+
+    没有引用也没有注入记忆时不落任何记录。异常只记日志：引用记录是旁路
+    审计，不该让一次成功的 chat completion 因此失败。
+    """
+    try:
+        xijian = response.get("xijian") or {}
+        recall = xijian.get("recall") or {}
+        cited = [entry_id for entry_id in (recall.get("citations") or []) if entry_id]
+        kinds = ["direct"] * len(cited)
+        context = xijian.get("context") or {}
+        for entry_id in list(context.get("long_term_ids") or []) + list(
+            context.get("short_term_ids") or []
+        ):
+            if entry_id and entry_id not in cited:
+                cited.append(entry_id)
+                kinds.append("inferred")
+        if not cited:
+            return None
+        return citations_stub.record_citations(
+            response_id=str(response.get("id") or ""),
+            session_id=session_id,
+            character_id=character_id,
+            entry_ids=cited,
+            kinds=kinds,
+        )
+    except Exception:  # noqa: BLE001 — 引用记录是旁路，失败不影响回复
+        _LOGGER.warning("failed to record memory citations", exc_info=True)
+        return None
 
 
 def _run_recall_attempt(

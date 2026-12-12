@@ -138,6 +138,9 @@ characters: DictDB = bucket("characters")
 interactions: DictDB = bucket("interactions")
 worlds: DictDB = bucket("worlds")
 memory: DictDB = bucket("memory")
+# A1.2 引用记录（设计 §3.6）— 每次 chat completion 引用了哪些记忆条目。
+# Citation records (design §3.6) — which memory entries each completion cited.
+memory_citations: DictDB = bucket("memory_citations")
 # C3 plot runtime — one record per running plot instance.
 # C3 剧情运行时 — 每个运行中的剧情实例一条记录。
 plot_runtime_states: DictDB = bucket("plot_runtime_states")
@@ -310,7 +313,7 @@ def reset_for_testing(seed_demo_data: bool = True) -> None:
         为 False 时仅播种系统级默认值。
     """
     _all_dictdb = [
-        characters, interactions, worlds, memory, memory_configs,
+        characters, interactions, worlds, memory, memory_citations, memory_configs,
         sessions, snapshots, import_jobs,
         character_states, character_state_configs, character_state_log,
         character_models, character_motions, character_voices,

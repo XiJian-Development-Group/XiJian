@@ -57,6 +57,7 @@ import threading
 import time
 from typing import Any
 
+from xijian_api.memory import vector_index as vector_index_mod
 from xijian_api.stubs import state
 from xijian_api.utils.ids import gen_memory_id
 from xijian_api.utils.time import now_ts
@@ -249,6 +250,358 @@ def _try_embed(content: Any) -> tuple[list[float] | None, str | None]:
         return None, None
 
 
+# ---------------------------------------------------------------------------
+# Vector index integration (设计 §3.5)
+# ---------------------------------------------------------------------------
+#
+# 召回从「对全部记忆逐条算余弦」换成「向量索引取候选 + 现有打分公式精排」。
+# 索引是进程内设施（:mod:`xijian_api.memory.vector_index`），这里只负责：
+#
+# * 按角色懒加载索引，模型 / 维度 / 条目数对不上时触发后台重建；
+# * 写入路径（create / update / delete / 整合作业）同步做增量 add / remove；
+# * 索引不可用、未就绪、正在重建或维度不符时，召回完全走原来的全量路径。
+#
+# 索引状态本身不落 DictDB —— 它可以从 ``state.memory`` 重建，没有第二条事实源。
+
+#: :func:`_try_embed` 现在总是用这个模型标签写入向量（``embedding.embed``
+#: 的 ``model`` 参数默认值）。索引头与条目上的 ``embedding_model`` 都用它比对。
+#: Model tag written by :func:`_try_embed` today.
+_EMBEDDING_MODEL_TAG = "stub-embedding"
+
+#: 索引注册表与重建线程去重标记（模块级，进程内）。测试通过
+#: :func:`reset_for_testing` 清空。
+#: Per-process index registry and in-flight rebuild markers.
+_INDEX_REGISTRY_LOCK = threading.RLock()
+_INDEXES: dict[str, vector_index_mod.VectorIndex] = {}
+_INDEX_REBUILDING: set[str] = set()
+
+#: 最近一次召回的候选统计。性能测试与诊断读它，按「扫描条数 / 打分条数」
+#: 断言索引确实缩小了候选集，不依赖机器绝对时间。
+#: Candidate statistics of the most recent recall (diagnostics / perf tests).
+_LAST_RECALL_STATS: dict[str, int] = {
+    "scanned": 0,
+    "candidates": 0,
+    "indexed": 0,
+}
+
+
+def last_recall_stats() -> dict[str, int]:
+    """Return candidate statistics of the most recent :func:`recall_search`.
+
+    返回最近一次召回的候选统计（``scanned`` 参与过滤的条数、``candidates``
+    实际打分的条数、``indexed`` 是否走了向量索引）。
+    """
+    return dict(_LAST_RECALL_STATS)
+
+
+def _embedding_signature() -> tuple[str, int]:
+    """Current embedding backend signature — ``(model_tag, dimensions)``.
+
+    当前嵌入后端的签名：模型标签与维度。维度在后端不报告时为 ``0``，
+    由已有条目的向量长度推断（见 :func:`_resolve_index_shape`）。
+    """
+    try:
+        from xijian_api.stubs import embedding as embedding_stub
+
+        dimensions = int(embedding_stub.dimensions() or 0)
+    except Exception:  # noqa: BLE001 — 后端探测失败只意味着「不知道维度」
+        dimensions = 0
+    return _EMBEDDING_MODEL_TAG, dimensions
+
+
+def _indexable_entries(
+    character_id: str,
+    model_tag: str | None = None,
+    dimensions: int | None = None,
+) -> list[dict]:
+    """Entries of one character that may enter the vector index.
+
+    该角色可进索引的条目：未归档、未软删、有向量，且 ``embedding_model``
+    与当前后端一致、维度对得上。``embedding_model`` 不一致的条目不进索引
+    （避免污染），等重建时的重算流程把它们补上。
+    """
+    if model_tag is None or dimensions is None:
+        tag, dims = _embedding_signature()
+        model_tag = tag if model_tag is None else model_tag
+        dimensions = dims if dimensions is None else dimensions
+    entries: list[dict] = []
+    for entry in state.memory.values():
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("archived") or entry.get("deleted_at"):
+            continue
+        vector = entry.get("embedding")
+        if not isinstance(vector, list) or not vector:
+            continue
+        if model_tag and entry.get("embedding_model") != model_tag:
+            continue
+        if dimensions and len(vector) != dimensions:
+            continue
+        entries.append(entry)
+    return entries
+
+
+def _resolve_index_shape(character_id: str) -> tuple[str, int, list[dict]]:
+    """Resolve the index signature and the entries that should be in it.
+
+    解析索引形状：``(模型标签, 维度, 可索引条目)``。维度优先用后端报告的
+    值，后端不报告时取已有向量长度 —— ``hnswlib`` 建图必须知道维度，
+    「后端不说」不能变成「永远没有索引」。
+    """
+    tag, reported = _embedding_signature()
+    entries = _indexable_entries(character_id, tag, reported)
+    dimensions = reported
+    if not dimensions:
+        for entry in entries:
+            vector = entry.get("embedding")
+            if isinstance(vector, list) and vector:
+                dimensions = len(vector)
+                break
+    return tag, dimensions, entries
+
+
+def _get_index(character_id: str | None) -> vector_index_mod.VectorIndex | None:
+    """Return a ready index for ``character_id``, or ``None`` to stay linear.
+
+    取该角色可用的索引；没有、加载中、待重建或签名不符时返回 ``None``，
+    调用方继续走全量路径。首次访问会懒加载快照，快照缺失/不一致则起一个
+    daemon 线程重建，当前这次请求不等它。
+    """
+    if not character_id or not vector_index_mod.index_enabled():
+        return None
+    tag, dimensions, entries = _resolve_index_shape(character_id)
+    if dimensions <= 0:
+        return None
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+        if index is not None:
+            signature_changed = index.model != tag or (
+                index.dimensions and index.dimensions != dimensions
+            )
+            if signature_changed:
+                # 运行期换了嵌入后端：旧向量作废，后台重算 + 重建。
+                index.mark_rebuild_needed("embedding_signature_changed")
+                _spawn_index_rebuild(character_id, index, reembed=True)
+                return None
+            if index.is_ready():
+                return index
+            return None
+
+        index = vector_index_mod.VectorIndex(character_id, dimensions, tag)
+        _INDEXES[character_id] = index
+        if not index.load():
+            index.mark_rebuild_needed("missing_snapshot")
+            _spawn_index_rebuild(character_id, index, reembed=False)
+            return None
+        if index.needs_rebuild(tag, dimensions, len(entries)):
+            _spawn_index_rebuild(character_id, index, reembed=False)
+            return None
+        return index
+
+
+def _spawn_index_rebuild(
+    character_id: str,
+    index: vector_index_mod.VectorIndex,
+    *,
+    reembed: bool,
+) -> bool:
+    """Start a background (re)build once per character.
+
+    每个角色只允许一个后台重建在跑：重复的召回不该堆出一排线程。返回是否
+    真的起了线程。
+    """
+    with _INDEX_REGISTRY_LOCK:
+        if character_id in _INDEX_REBUILDING:
+            return False
+        if index.rebuild_status()["state"] == "rebuilding":
+            return False
+        _INDEX_REBUILDING.add(character_id)
+    thread = threading.Thread(
+        target=_index_rebuild_worker,
+        args=(character_id, index, reembed),
+        name=f"memory-index-rebuild-{character_id}",
+        daemon=True,
+    )
+    thread.start()
+    return True
+
+
+def _reembed_entries(character_id: str) -> int:
+    """Recompute embeddings for entries whose model / dimensions are stale.
+
+    给模型或维度对不上的条目重算嵌入并写回存储，返回更新条数。嵌入失败
+    （后端不可用）的条目保持原样 —— 重建会自动跳过它们，召回继续走线性
+    路径，不阻塞也不报错。
+    """
+    tag, dimensions = _embedding_signature()
+    updated = 0
+    for entry in list(state.memory.values()):
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("archived") or entry.get("deleted_at"):
+            continue
+        vector = entry.get("embedding")
+        needs = (
+            not isinstance(vector, list)
+            or not vector
+            or (tag and entry.get("embedding_model") != tag)
+            or bool(dimensions and len(vector) != dimensions)
+        )
+        if not needs:
+            continue
+        new_vector, new_model = _try_embed(entry.get("content"))
+        if not new_vector:
+            continue
+        entry["embedding"] = new_vector
+        entry["embedding_model"] = new_model
+        entry["updated_at"] = now_ts()
+        # DictDB 的缓存 dict 改了不等于 SQLite 里有，显式写回。
+        state.memory[entry["id"]] = entry
+        updated += 1
+    return updated
+
+
+def _index_rebuild_worker(
+    character_id: str,
+    index: vector_index_mod.VectorIndex,
+    reembed: bool,
+) -> None:
+    """Background worker: optionally re-embed, then rebuild the index.
+
+    后台重建线程：需要时先重算嵌入，再把条目交给索引重建。任何异常都只
+    记日志并清除「正在重建」标记 —— 索引坏了召回仍能走线性路径。
+    """
+    try:
+        if reembed:
+            try:
+                _reembed_entries(character_id)
+            except Exception as exc:  # noqa: BLE001 — 重算失败不阻塞重建流程
+                _LOGGER.warning(
+                    "memory index %s: re-embedding failed: %s", character_id, exc
+                )
+        tag, dimensions, entries = _resolve_index_shape(character_id)
+        index.rebuild(
+            entries,
+            model=tag,
+            dimensions=dimensions or index.dimensions,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.warning(
+            "memory index %s: rebuild scheduling failed: %s", character_id, exc
+        )
+    finally:
+        with _INDEX_REGISTRY_LOCK:
+            _INDEX_REBUILDING.discard(character_id)
+
+
+def _index_add_entry(record: dict) -> None:
+    """Incrementally index one freshly written record (best effort).
+
+    写入后增量更新索引。索引还没建、正在重建、模型不符或向量缺失时静默
+    跳过 —— 下一次重建会把这条补进去。
+    """
+    try:
+        character_id = record.get("character_id")
+        if not character_id:
+            return
+        vector = record.get("embedding")
+        if not isinstance(vector, list) or not vector:
+            return
+        tag, dimensions = _embedding_signature()
+        if record.get("embedding_model") != tag:
+            return
+        if dimensions and len(vector) != dimensions:
+            return
+        with _INDEX_REGISTRY_LOCK:
+            index = _INDEXES.get(character_id)
+        if index is None or not index.is_ready():
+            return
+        if index.model != tag or (index.dimensions and index.dimensions != len(vector)):
+            return
+        index.add(record["id"], vector)
+        index.save_if_due()
+    except Exception as exc:  # noqa: BLE001 — 索引更新失败绝不拖累记忆写入
+        _LOGGER.debug("memory index incremental add failed: %s", exc)
+
+
+def _index_remove_entry(entry_id: str) -> None:
+    """Drop one entry from whichever index holds it (best effort).
+
+    从索引里移除一条记忆（删除 / 软删 / 归档 / 过载压缩）。索引不存在时
+    什么都不做。
+    """
+    try:
+        with _INDEX_REGISTRY_LOCK:
+            indexes = list(_INDEXES.values())
+        for index in indexes:
+            if index.remove(entry_id):
+                index.save_if_due()
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.debug("memory index incremental remove failed: %s", exc)
+
+
+def index_status(character_id: str) -> dict | None:
+    """Return the live index status for ``character_id`` (``None`` if absent).
+
+    返回该角色索引的状态；还没建过索引时返回 ``None``。UI 可以据此显示
+    「记忆索引重建中」。
+    """
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+    return index.rebuild_status() if index is not None else None
+
+
+def build_index_now(character_id: str) -> dict:
+    """Build the index synchronously — tests and explicit warm-up.
+
+    同步构建该角色的索引（测试与显式预热用），返回构建结果摘要。没有可用
+    向量时返回 ``{"built": False}``，不抛异常。
+    """
+    tag, dimensions, entries = _resolve_index_shape(character_id)
+    if dimensions <= 0:
+        return {"built": False, "reason": "no_embeddings", "entry_count": 0}
+    index = vector_index_mod.VectorIndex(character_id, dimensions, tag)
+    count = index.build(entries, model=tag, dimensions=dimensions)
+    with _INDEX_REGISTRY_LOCK:
+        _INDEXES[character_id] = index
+    return {
+        "built": True,
+        "entry_count": count,
+        "dimensions": dimensions,
+        "backend": index.rebuild_status()["backend"],
+    }
+
+
+def rebuild_index(
+    character_id: str,
+    *,
+    reembed: bool = False,
+    wait: bool = False,
+) -> dict:
+    """Trigger a background index rebuild (``reembed`` also recomputes vectors).
+
+    触发后台重建；``reembed=True`` 时先重算嵌入（换模型 / 换维度的场景）。
+    ``wait=True`` 只给测试用：等重建线程结束。
+    """
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+    if index is None:
+        return {"scheduled": False, "reason": "no_index"}
+    scheduled = _spawn_index_rebuild(character_id, index, reembed=reembed)
+    if wait and scheduled:
+        # 重建分两段（可选的重算嵌入 + 索引构建），两段的标志不同；等到
+        # 「既没有后台工作线程、索引也不在 rebuilding」才算完成。
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            with _INDEX_REGISTRY_LOCK:
+                worker_busy = character_id in _INDEX_REBUILDING
+            if not worker_busy and index.rebuild_status()["state"] != "rebuilding":
+                break
+            time.sleep(0.02)
+    status = index.rebuild_status()
+    return {"scheduled": scheduled, **status}
+
+
 def _new_entry(payload: dict) -> dict:
     """Build a fully-typed memory record from a payload.
 
@@ -368,6 +721,7 @@ def purge_expired_deletions(now: int | None = None) -> int:
             expired.append(key)
     for key in expired:
         state.memory.pop(key, None)
+        _index_remove_entry(key)
     if expired:
         _LOGGER.info(
             "purged %d soft-deleted memory entries (retention %ds)",
@@ -415,6 +769,7 @@ def create(payload: dict) -> dict:
     _maybe_purge()
     record = _new_entry(payload)
     state.memory[record["id"]] = record
+    _index_add_entry(record)
     _notify_modified(record.get("character_id"))
     return record
 
@@ -494,6 +849,7 @@ def update(entry_id: str, patch: dict) -> dict | None:
     record = state.memory.get(entry_id)
     if record is None:
         return None
+    vector_changed = False
     if "content" in patch:
         record["content"] = patch["content"]
         # Content changed → re-embed so the stored vector stays
@@ -501,12 +857,15 @@ def update(entry_id: str, patch: dict) -> dict | None:
         embedding, embedding_model = _try_embed(record["content"])
         record["embedding"] = embedding
         record["embedding_model"] = embedding_model
+        vector_changed = True
     if "embedding" in patch:
         record["embedding"] = (
             patch["embedding"] if isinstance(patch["embedding"], list) else None
         )
+        vector_changed = True
     if "embedding_model" in patch:
         record["embedding_model"] = patch["embedding_model"]
+        vector_changed = True
     if "tags" in patch:
         record["tags"] = _normalise_tags(patch["tags"])
     if "attributes" in patch:
@@ -524,6 +883,11 @@ def update(entry_id: str, patch: dict) -> dict | None:
     # DictDB 的读返回缓存里同一个 dict，但只有 __setitem__ 会写进 SQLite；
     # 显式写回，PATCH 的结果在进程重启后仍然在。
     state.memory[entry_id] = record
+    if vector_changed:
+        # 向量变了：先从索引摘掉旧向量，再按新向量放回去（维度 / 模型不符
+        # 时 _index_add_entry 会自己跳过）。
+        _index_remove_entry(entry_id)
+        _index_add_entry(record)
     _notify_modified(record.get("character_id"))
     return record
 
@@ -554,6 +918,7 @@ def delete(entry_id: str) -> bool:
     record["updated_at"] = now_ts()
     # 写回落盘：DictDB 的缓存 dict 改了不等于 SQLite 里有。
     state.memory[entry_id] = record
+    _index_remove_entry(entry_id)
     _notify_modified(record.get("character_id"))
     return True
 
@@ -857,11 +1222,48 @@ def recall_search(
         q_data = q_payload.get("data") or []
         if q_data and isinstance(q_data[0].get("embedding"), list):
             query_embedding = [float(v) for v in q_data[0]["embedding"]]
-    except Exception:  # noqa: BLE001 — semantic path is optional
+    except Exception as exc:  # noqa: BLE001 — semantic path is optional
+        # 嵌入后端不可用不是错误：本次召回退到纯关键词。记 debug 是为了
+        # 「搜不到相关记忆」时有据可查（以前这里是静默的）。
+        _LOGGER.debug(
+            "memory recall: query embedding failed (%s); keyword-only recall", exc
+        )
         query_embedding = None
 
+    # ---- 向量索引粗召回（设计 §3.5） --------------------------------------
+    # 索引只负责把候选缩到 top_k*3；是否命中、如何排序仍由下面的打分公式
+    # 决定。索引不可用 / 未就绪 / 正在重建 / 维度不符时整段跳过，走回原来
+    # 的全量余弦路径，行为与今天一致。
+    candidate_entries: list[dict] | None = None
+    index = _get_index(character_id) if query_embedding else None
+    if index is not None and query_embedding:
+        index_hits = index.search(query_embedding, k=max(1, int(top_k)) * 3)
+        if index_hits is not None:
+            candidate_ids = {entry_id for entry_id, _ in index_hits}
+            # 关键词命中与向量候选取并集：索引只按语义裁剪，关键词命中不能
+            # 被截断，否则结果集合会与旧路径产生差异。
+            for entry in items:
+                if _text_match_score(query, entry) > 0.0:
+                    candidate_ids.add(entry["id"])
+            candidate_entries = [
+                it for it in items if it.get("id") in candidate_ids
+            ]
+    if candidate_entries is None:
+        candidate_entries = items
+        _LAST_RECALL_STATS.update(
+            {"scanned": len(items), "candidates": len(items), "indexed": 0}
+        )
+    else:
+        _LAST_RECALL_STATS.update(
+            {
+                "scanned": len(items),
+                "candidates": len(candidate_entries),
+                "indexed": 1,
+            }
+        )
+
     hits: list[dict] = []
-    for entry in items:
+    for entry in candidate_entries:
         text_score = _text_match_score(query, entry)
         semantic_score = 0.0
         if query_embedding:
@@ -960,6 +1362,10 @@ def consolidate(character_id: str | None = None, *, now: int | None = None) -> d
             entry["archived"] = True
             entry["archived_reason"] = "faded"
             stats["archived"] += 1
+    # 归档的条目不参与召回，索引里也不该留着它们。
+    for entry in items:
+        if entry.get("archived"):
+            _index_remove_entry(entry["id"])
     return stats
 
 
@@ -1119,6 +1525,7 @@ def compress_for_overload(
             continue
         if decay < decay_threshold and importance < importance_threshold:
             state.memory.pop(key, None)
+            _index_remove_entry(key)
             removed += 1
     return {
         "removed": removed,
@@ -1155,11 +1562,16 @@ def reset_for_testing() -> None:
     """Allow re-registration of the overload handler between tests.
 
     测试之间允许重新注册过载处理器，并清掉清理节流状态，让下一条用例的
-    入口清理真正执行一次。
+    入口清理真正执行一次。向量索引注册表也在这里清空 —— 它与
+    ``state.memory`` 的生命周期绑定，测试重置内存后旧索引必须一起作废。
     """
     global _INSTALLED, _last_purge_at
     _INSTALLED = False
     _last_purge_at = None
+    with _INDEX_REGISTRY_LOCK:
+        _INDEXES.clear()
+        _INDEX_REBUILDING.clear()
+    _LAST_RECALL_STATS.update({"scanned": 0, "candidates": 0, "indexed": 0})
 
 
 # ---------------------------------------------------------------------------
@@ -1225,6 +1637,7 @@ def seed_default(character_id: str | None = None) -> None:
         record["updated_at"] = now
         record["last_access_at"] = now
         state.memory[record["id"]] = record
+        _index_add_entry(record)
 
 
 # ---------------------------------------------------------------------------
@@ -1549,6 +1962,11 @@ __all__ = [
     "bump_access",
     "record_dialogue",
     "forget",
+    # 向量索引（设计 §3.5）
+    "last_recall_stats",
+    "index_status",
+    "build_index_now",
+    "rebuild_index",
     # A5.4 cross-link
     "COMPRESS_DECAY_THRESHOLD",
     "COMPRESS_IMPORTANCE_THRESHOLD",
