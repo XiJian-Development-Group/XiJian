@@ -15,12 +15,32 @@ from xijian_api.utils.params import parse_float, parse_int
 bp = Blueprint("xijian_memory", __name__)
 
 
+def _flag(name: str) -> bool:
+    """Read a query-string boolean flag (``1`` / ``true`` / ``yes``).
+
+    读取查询串里的布尔开关：``1`` / ``true`` / ``yes`` 为真，其余（含缺省）为假。
+    与 ``xijian_events`` 的写法保持一致。
+    """
+    return (request.args.get(name) or "").strip().lower() in {"1", "true", "yes"}
+
+
+def _api_error(exc: memory_stub.MemoryValidationError) -> ApiError:
+    """Translate a stub validation error into an ``ApiError``.
+
+    把存根层的校验错误转成 ``ApiError``，错误码沿用存根给的稳定值。
+    """
+    return ApiError(400, str(exc), "invalid_request_error", code=exc.code, param=exc.param)
+
+
 @bp.post("/v1/xijian/memory/entries")
 def create_entry():
     payload = request.get_json(silent=True) or {}
     if "content" not in payload:
         raise ApiError(400, "`content` is required", "invalid_request_error", code="missing_content", param="content")
-    record = memory_stub.create(payload)
+    try:
+        record = memory_stub.create(payload)
+    except memory_stub.MemoryValidationError as exc:
+        raise _api_error(exc) from exc
     return jsonify(record), 201
 
 
@@ -29,7 +49,13 @@ def list_entries():
     character_id = request.args.get("character_id")
     importance = request.args.get("importance")
     tags = request.args.getlist("tag") or None
-    items = memory_stub.list_all(character_id=character_id, importance=importance, tags=tags)
+    items = memory_stub.list_all(
+        character_id=character_id,
+        importance=importance,
+        tags=tags,
+        include_deleted=_flag("include_deleted"),
+        include_private=_flag("include_private"),
+    )
     return jsonify(paginate(items).to_dict())
 
 
@@ -43,7 +69,10 @@ def get_entry(entry_id: str):
 
 @bp.patch("/v1/xijian/memory/entries/<entry_id>")
 def patch_entry(entry_id: str):
-    record = memory_stub.update(entry_id, request.get_json(silent=True) or {})
+    try:
+        record = memory_stub.update(entry_id, request.get_json(silent=True) or {})
+    except memory_stub.MemoryValidationError as exc:
+        raise _api_error(exc) from exc
     if record is None:
         raise ApiError(404, "memory entry not found", "not_found_error", code="memory_not_found")
     return jsonify(record)

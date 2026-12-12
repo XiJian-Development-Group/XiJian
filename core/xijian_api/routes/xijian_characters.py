@@ -28,6 +28,7 @@ from xijian_api.errors import ApiError
 from xijian_api.pagination import paginate
 from xijian_api.stubs import character_state as cs_stub
 from xijian_api.stubs import characters as chars_stub
+from xijian_api.stubs import dialogue_style as ds_stub
 from xijian_api.stubs import interactions as inter_stub
 from xijian_api.stubs import safety as prot_stub
 
@@ -35,10 +36,26 @@ from xijian_api.stubs import safety as prot_stub
 bp = Blueprint("xijian_characters", __name__)
 
 
+def _character_error(exc: chars_stub.CharacterError) -> ApiError:
+    """Translate a stub-level :class:`CharacterError` into an ApiError.
+
+    ``code`` / ``param`` travel verbatim so clients can branch on the
+    stable identifiers (e.g. ``world_not_found``).
+    把存根层的 :class:`CharacterError` 转成 ApiError；
+    ``code`` / ``param`` 原样透传，客户端可据稳定标识分支（如
+    ``world_not_found``）。
+    """
+    return ApiError(400, str(exc), "invalid_request_error",
+                    code=exc.code, param=exc.param)
+
+
 @bp.post("/v1/xijian/characters")
 def create_character():
     payload = request.get_json(silent=True) or {}
-    record = chars_stub.create(payload)
+    try:
+        record = chars_stub.create(payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
     return jsonify(record), 201
 
 
@@ -57,7 +74,10 @@ def get_character(character_id: str):
 
 @bp.patch("/v1/xijian/characters/<character_id>")
 def patch_character(character_id: str):
-    record = chars_stub.update(character_id, request.get_json(silent=True) or {})
+    try:
+        record = chars_stub.update(character_id, request.get_json(silent=True) or {})
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
     if record is None:
         raise ApiError(404, "character not found", "not_found_error", code="character_not_found")
     return jsonify(record)
@@ -143,6 +163,8 @@ def create_character_model(character_id: str):
     payload = request.get_json(silent=True) or {}
     try:
         record = chars_stub.create_model(character_id, payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
     except ValueError as exc:
         raise ApiError(400, str(exc), "invalid_request_error",
                        code="invalid_model_kind") from exc
@@ -163,6 +185,8 @@ def patch_character_model(character_id: str, model_id: str):
     payload = request.get_json(silent=True) or {}
     try:
         record = chars_stub.update_model(character_id, model_id, payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
     except ValueError as exc:
         raise ApiError(400, str(exc), "invalid_request_error",
                        code="invalid_model_kind") from exc
@@ -170,6 +194,32 @@ def patch_character_model(character_id: str, model_id: str):
         raise ApiError(404, "model not found", "not_found_error",
                        code="model_not_found")
     return jsonify(record)
+
+
+@bp.get("/v1/xijian/characters/<character_id>/models/<model_id>/probe")
+def probe_character_model_file(character_id: str, model_id: str):
+    """§5.5 model file probe: exists / size / extension.
+
+    §5.5 模型文件探测：是否存在、大小、扩展名。
+    """
+    info = chars_stub.probe_model_file(character_id, model_id)
+    if info is None:
+        raise ApiError(404, "model not found", "not_found_error",
+                       code="model_not_found")
+    return jsonify(info)
+
+
+@bp.get("/v1/xijian/characters/<character_id>/models/<model_id>/expressions")
+def get_character_model_expressions(character_id: str, model_id: str):
+    """§5.5 expression mapping check: business emotion → VRM expression.
+
+    §5.5 表情映射检查：业务情绪 → VRM expression，附未映射项。
+    """
+    result = chars_stub.resolve_expressions(character_id, model_id)
+    if result is None:
+        raise ApiError(404, "model not found", "not_found_error",
+                       code="model_not_found")
+    return jsonify(result)
 
 
 @bp.delete("/v1/xijian/characters/<character_id>/models/<model_id>")
@@ -198,8 +248,35 @@ def list_character_motions(character_id: str):
 @bp.post("/v1/xijian/characters/<character_id>/motions")
 def create_character_motion(character_id: str):
     _require_character(character_id)
-    return jsonify(chars_stub.create_motion(
-        character_id, request.get_json(silent=True) or {})), 201
+    payload = request.get_json(silent=True) or {}
+    try:
+        record = chars_stub.create_motion(character_id, payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
+    return jsonify(record), 201
+
+
+@bp.get("/v1/xijian/characters/<character_id>/motions/<motion_id>")
+def get_character_motion(character_id: str, motion_id: str):
+    record = chars_stub.get_motion(character_id, motion_id)
+    if record is None:
+        raise ApiError(404, "motion not found", "not_found_error",
+                       code="motion_not_found")
+    return jsonify(record)
+
+
+@bp.patch("/v1/xijian/characters/<character_id>/motions/<motion_id>")
+def patch_character_motion(character_id: str, motion_id: str):
+    try:
+        record = chars_stub.update_motion(
+            character_id, motion_id, request.get_json(silent=True) or {}
+        )
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
+    if record is None:
+        raise ApiError(404, "motion not found", "not_found_error",
+                       code="motion_not_found")
+    return jsonify(record)
 
 
 @bp.delete("/v1/xijian/characters/<character_id>/motions/<motion_id>")
@@ -219,8 +296,35 @@ def list_character_voices(character_id: str):
 @bp.post("/v1/xijian/characters/<character_id>/voices")
 def create_character_voice(character_id: str):
     _require_character(character_id)
-    return jsonify(chars_stub.create_voice(
-        character_id, request.get_json(silent=True) or {})), 201
+    payload = request.get_json(silent=True) or {}
+    try:
+        record = chars_stub.create_voice(character_id, payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
+    return jsonify(record), 201
+
+
+@bp.get("/v1/xijian/characters/<character_id>/voices/<voice_id>")
+def get_character_voice(character_id: str, voice_id: str):
+    record = chars_stub.get_voice(character_id, voice_id)
+    if record is None:
+        raise ApiError(404, "voice not found", "not_found_error",
+                       code="voice_not_found")
+    return jsonify(record)
+
+
+@bp.patch("/v1/xijian/characters/<character_id>/voices/<voice_id>")
+def patch_character_voice(character_id: str, voice_id: str):
+    try:
+        record = chars_stub.update_voice(
+            character_id, voice_id, request.get_json(silent=True) or {}
+        )
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
+    if record is None:
+        raise ApiError(404, "voice not found", "not_found_error",
+                       code="voice_not_found")
+    return jsonify(record)
 
 
 @bp.delete("/v1/xijian/characters/<character_id>/voices/<voice_id>")
@@ -241,8 +345,139 @@ def list_character_handwritings(character_id: str):
 @bp.post("/v1/xijian/characters/<character_id>/handwritings")
 def create_character_handwriting(character_id: str):
     _require_character(character_id)
-    return jsonify(chars_stub.create_handwriting(
-        character_id, request.get_json(silent=True) or {})), 201
+    payload = request.get_json(silent=True) or {}
+    try:
+        record = chars_stub.create_handwriting(character_id, payload)
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
+    return jsonify(record), 201
+
+
+@bp.get("/v1/xijian/characters/<character_id>/handwritings/<handwriting_id>")
+def get_character_handwriting(character_id: str, handwriting_id: str):
+    record = chars_stub.get_handwriting(character_id, handwriting_id)
+    if record is None:
+        raise ApiError(404, "handwriting not found", "not_found_error",
+                       code="handwriting_not_found")
+    return jsonify(record)
+
+
+@bp.patch("/v1/xijian/characters/<character_id>/handwritings/<handwriting_id>")
+def patch_character_handwriting(character_id: str, handwriting_id: str):
+    """§5.7 handwriting get/patch: fields writable, ``status`` stays disabled.
+
+    §5.7 笔迹 get/patch：字段可写，``status`` 固定 disabled。
+    """
+    try:
+        record = chars_stub.update_handwriting(
+            character_id, handwriting_id, request.get_json(silent=True) or {}
+        )
+    except chars_stub.CharacterError as exc:
+        raise _character_error(exc) from exc
+    if record is None:
+        raise ApiError(404, "handwriting not found", "not_found_error",
+                       code="handwriting_not_found")
+    return jsonify(record)
+
+
+# ---- character_styles / character_asset_cache（设计 §5.5 接出薄路由）----
+
+@bp.get("/v1/xijian/characters/<character_id>/styles")
+def list_character_styles(character_id: str):
+    _require_character(character_id)
+    return jsonify({"object": "list", "data": chars_stub.list_styles(character_id)})
+
+
+@bp.post("/v1/xijian/characters/<character_id>/styles")
+def create_character_style(character_id: str):
+    _require_character(character_id)
+    record = chars_stub.create_style(
+        character_id, request.get_json(silent=True) or {}
+    )
+    return jsonify(record), 201
+
+
+@bp.get("/v1/xijian/characters/<character_id>/styles/<style_id>")
+def get_character_style(character_id: str, style_id: str):
+    record = chars_stub.get_style(character_id, style_id)
+    if record is None:
+        raise ApiError(404, "style not found", "not_found_error",
+                       code="style_not_found")
+    return jsonify(record)
+
+
+@bp.patch("/v1/xijian/characters/<character_id>/styles/<style_id>")
+def patch_character_style(character_id: str, style_id: str):
+    record = chars_stub.update_style(
+        character_id, style_id, request.get_json(silent=True) or {}
+    )
+    if record is None:
+        raise ApiError(404, "style not found", "not_found_error",
+                       code="style_not_found")
+    return jsonify(record)
+
+
+@bp.delete("/v1/xijian/characters/<character_id>/styles/<style_id>")
+def delete_character_style(character_id: str, style_id: str):
+    if not chars_stub.delete_style(character_id, style_id):
+        raise ApiError(404, "style not found", "not_found_error",
+                       code="style_not_found")
+    return ("", 204)
+
+
+@bp.get("/v1/xijian/characters/<character_id>/asset-cache")
+def list_character_asset_cache(character_id: str):
+    _require_character(character_id)
+    return jsonify({"object": "list",
+                    "data": chars_stub.list_asset_cache(character_id)})
+
+
+@bp.post("/v1/xijian/characters/<character_id>/asset-cache")
+def create_character_asset_cache_entry(character_id: str):
+    """Upsert one cache entry from the ``asset_key`` in the body.
+
+    按 body 里的 ``asset_key`` 写入（或覆盖）一条缓存资产。
+    """
+    _require_character(character_id)
+    payload = request.get_json(silent=True) or {}
+    asset_key = payload.get("asset_key")
+    if not isinstance(asset_key, str) or not asset_key.strip():
+        raise ApiError(400, "`asset_key` is required", "invalid_request_error",
+                       code="missing_asset_key", param="asset_key")
+    record = chars_stub.set_asset_cache(character_id, asset_key.strip(), payload)
+    return jsonify(record), 201
+
+
+@bp.get("/v1/xijian/characters/<character_id>/asset-cache/<asset_key>")
+def get_character_asset_cache_entry(character_id: str, asset_key: str):
+    record = chars_stub.get_asset_cache(character_id, asset_key)
+    if record is None:
+        raise ApiError(404, "asset not found", "not_found_error",
+                       code="asset_not_found")
+    return jsonify(record)
+
+
+@bp.put("/v1/xijian/characters/<character_id>/asset-cache/<asset_key>")
+def put_character_asset_cache_entry(character_id: str, asset_key: str):
+    _require_character(character_id)
+    record = chars_stub.set_asset_cache(
+        character_id, asset_key, request.get_json(silent=True) or {}
+    )
+    return jsonify(record)
+
+
+@bp.delete("/v1/xijian/characters/<character_id>/asset-cache/<asset_key>")
+def delete_character_asset_cache_entry(character_id: str, asset_key: str):
+    if not chars_stub.delete_asset_cache(character_id, asset_key):
+        raise ApiError(404, "asset not found", "not_found_error",
+                       code="asset_not_found")
+    return ("", 204)
+
+
+@bp.delete("/v1/xijian/characters/<character_id>/asset-cache")
+def clear_character_asset_cache(character_id: str):
+    _require_character(character_id)
+    return jsonify({"deleted": chars_stub.clear_asset_cache(character_id)})
 
 
 @bp.get("/v1/xijian/characters/<character_id>/generation-references")
@@ -412,6 +647,103 @@ def get_character_state_behavior(character_id: str):
     if chars_stub.get(character_id) is None:
         raise ApiError(404, "character not found", "not_found_error", code="character_not_found")
     return jsonify({"behavior": cs_stub.get_active_behavior(character_id)})
+
+
+# ---------------------------------------------------------------------------
+# §5.4 — 对话风格参考（style_doc / 词表 / 样例 / review 门禁 / 生成）
+# ---------------------------------------------------------------------------
+#
+# 存根层在 ``stubs/dialogue_style.py``。这里只做 HTTP 与错误码翻译；
+# 校验失败由存根抛 ``DialogueStyleError``，``code`` / ``param`` / ``status``
+# 原样透传，客户端据此分支。
+
+def _dialogue_style_error(exc: "ds_stub.DialogueStyleError") -> ApiError:
+    status = int(getattr(exc, "status", 400) or 400)
+    if status == 404:
+        type_ = "not_found_error"
+    elif status == 409:
+        type_ = "conflict_error"
+    elif status == 503:
+        type_ = "backend_unavailable"
+    else:
+        type_ = "invalid_request_error"
+    return ApiError(status, str(exc), type_, code=exc.code, param=exc.param)
+
+
+@bp.get("/v1/xijian/characters/<character_id>/dialogue-style")
+def get_character_dialogue_style(character_id: str):
+    _require_character(character_id)
+    profile = ds_stub.get_profile(character_id)
+    if profile is None:
+        profile = ds_stub.blank_profile(character_id)
+    return jsonify(profile)
+
+
+@bp.put("/v1/xijian/characters/<character_id>/dialogue-style")
+def put_character_dialogue_style(character_id: str):
+    _require_character(character_id)
+    try:
+        record = ds_stub.upsert_profile(
+            character_id, request.get_json(silent=True) or {}
+        )
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    return jsonify(record)
+
+
+@bp.post("/v1/xijian/characters/<character_id>/dialogue-style/samples")
+def create_character_dialogue_sample(character_id: str):
+    _require_character(character_id)
+    try:
+        sample = ds_stub.add_sample(
+            character_id, request.get_json(silent=True) or {}
+        )
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    return jsonify(sample), 201
+
+
+@bp.patch("/v1/xijian/characters/<character_id>/dialogue-style/samples/<sample_id>")
+def patch_character_dialogue_sample(character_id: str, sample_id: str):
+    _require_character(character_id)
+    try:
+        sample = ds_stub.update_sample(
+            character_id, sample_id, request.get_json(silent=True) or {}
+        )
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    if sample is None:
+        raise ApiError(404, "sample not found", "not_found_error",
+                       code="sample_not_found", param="sample_id")
+    return jsonify(sample)
+
+
+@bp.delete("/v1/xijian/characters/<character_id>/dialogue-style/samples/<sample_id>")
+def delete_character_dialogue_sample(character_id: str, sample_id: str):
+    _require_character(character_id)
+    try:
+        deleted = ds_stub.delete_sample(character_id, sample_id)
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    if not deleted:
+        raise ApiError(404, "sample not found", "not_found_error",
+                       code="sample_not_found", param="sample_id")
+    return ("", 204)
+
+
+@bp.post("/v1/xijian/characters/<character_id>/dialogue-style/generate")
+def generate_character_dialogue_samples(character_id: str):
+    _require_character(character_id)
+    payload = request.get_json(silent=True) or {}
+    model = payload.get("model")
+    if model is not None and not isinstance(model, str):
+        raise ApiError(400, "`model` must be a string", "invalid_request_error",
+                       code="invalid_model", param="model")
+    try:
+        samples = ds_stub.generate_samples(character_id, model=model or None)
+    except ds_stub.DialogueStyleError as exc:
+        raise _dialogue_style_error(exc) from exc
+    return jsonify({"object": "list", "data": samples})
 
 
 __all__ = ["bp"]

@@ -14,6 +14,12 @@ Each entry carries:
 * ``decay_score``: 0.0–1.0, dynamic for ``short`` entries
 * ``access_count`` / ``last_access_at``: bumped on every successful recall
 * ``source``: ``dialogue`` / ``manual`` / ``world_event`` / ``derived``
+* ``visibility``: ``"private"`` / ``"shared"`` / ``"user"`` — 可见性三档
+  (设计 §3.4)，缺省 ``shared``；``private`` 只在该角色自己的读取路径里可见
+* ``deleted_at``: soft-delete marker.  Entries carrying it are hidden from
+  every read path except ``list_all(include_deleted=True)``, and
+  :func:`purge_expired_deletions` removes them once the 7-day undo window
+  (:data:`SOFT_DELETE_RETENTION_SECONDS`) has elapsed.
 * ``source_ref_id``: optional link back to the originating conversation /
   event
 * ``tags``: JSON array
@@ -51,6 +57,7 @@ import threading
 import time
 from typing import Any
 
+from xijian_api.memory import vector_index as vector_index_mod
 from xijian_api.stubs import state
 from xijian_api.utils.ids import gen_memory_id
 from xijian_api.utils.time import now_ts
@@ -89,10 +96,98 @@ DEFAULT_SHORT_TERM_IMPORTANCE_MIN = 0.3
 #: Per-character default for ``long_term_importance_min`` (per spec: 0.6).
 DEFAULT_LONG_TERM_IMPORTANCE_MIN = 0.6
 
+#: 规则打分的基础分与上下限（设计 §3.7）。
+#: Base score and clamp bounds for the rule-based importance scoring.
+DEFAULT_IMPORTANCE_SCORE = 0.5
+IMPORTANCE_MIN = 0.1
+IMPORTANCE_MAX = 0.95
+
+#: 设计 §3.7 打分表的信号词表。承诺类 +0.2、情绪类 +0.1、纯寒暄 -0.2。
+#: Signal vocabularies for the §3.7 importance table.
+_PROMISE_WORDS = ("答应", "保证", "约定", "记住", "生日", "纪念日")
+_EMOTION_WORDS = ("喜欢", "讨厌", "难过", "开心")
+_GREETING_TOKENS = frozenset(
+    {
+        "你好", "您好", "在吗", "嗯", "哦", "嗯嗯", "哦哦", "哈喽",
+        "hi", "hello", "hey",
+    }
+)
+
+#: 来自世界事件 / 剧情节点的记忆固定 0.6（设计 §3.7）。
+#: Sources that pin importance at 0.6 regardless of other signals.
+_WORLD_EVENT_SOURCES = frozenset({"world_event", "plot", "plot_node", "plot_event"})
+
+#: 语义去重的「长度相近」判据：两条内容长度差不超过较长者的 20%。
+#: Length-similarity window for the semantic dedup merge (§3.7).
+_SEMANTIC_DEDUP_LENGTH_RATIO = 0.2
+
+#: 软删除条目的保留时长（秒）。用户删除后条目只写 ``deleted_at``，在回收站里
+#: 保留 7 天可恢复，之后由清理作业永久移除。
+#: How long a soft-deleted entry survives its 7-day undo window.
+SOFT_DELETE_RETENTION_SECONDS = 7 * 24 * 3600
+
+#: 清理作业的最小扫描间隔（秒）。挂在 ``create`` / ``record_dialogue`` /
+#: ``list_all`` 的入口上顺带跑，不新起线程。
+#: Minimum interval between opportunistic cleanup passes, in seconds.
+_PURGE_MIN_INTERVAL_SECONDS = 60
+
+#: 可见性三档（设计 §3.4）：``private`` 仅角色自己可见、``shared`` 同世界角色
+#: 可见、``user`` 面向用户的事件记忆。
+#: Visibility tiers — private (character only), shared, user-facing events.
+VISIBILITY_VALUES = ("private", "shared", "user")
+
+#: 缺省可见性。老条目没有这个键，按它处理，行为与 v2 之前一致。
+#: Default visibility; legacy records without the key behave as ``shared``.
+DEFAULT_VISIBILITY = "shared"
+
+
+class MemoryValidationError(ValueError):
+    """Invalid memory payload — carries a stable code / param for the route layer.
+
+    记忆负载校验失败。携带稳定的 ``code`` / ``param``，路由层据此转成
+    ``ApiError``，错误码对客户端保持稳定。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "invalid_memory",
+        param: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.param = param
+
 
 # ---------------------------------------------------------------------------
 # Helpers — coercion from old payload shapes
 # ---------------------------------------------------------------------------
+
+
+def _coerce_visibility(raw: Any) -> str:
+    """Normalise ``visibility`` to one of ``private`` / ``shared`` / ``user``.
+
+    将 ``visibility`` 归一为三档之一。缺省、``None`` 或空串落到
+    :data:`DEFAULT_VISIBILITY`（``shared``，与老条目行为一致）；其它取值抛
+    :class:`MemoryValidationError`，由路由转成 400。
+
+    不接受任意字符串：可见性决定一条记忆会不会被别的角色看到，静默兜底等于
+    把写错的可见性悄悄放宽成 shared。
+    """
+    if raw is None:
+        return DEFAULT_VISIBILITY
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if not key:
+            return DEFAULT_VISIBILITY
+        if key in VISIBILITY_VALUES:
+            return key
+    raise MemoryValidationError(
+        "`visibility` must be one of: private / shared / user",
+        code="invalid_visibility",
+        param="visibility",
+    )
 
 
 def _coerce_importance(raw: Any, *, default: float = 0.5) -> float:
@@ -180,6 +275,367 @@ def _try_embed(content: Any) -> tuple[list[float] | None, str | None]:
         return None, None
 
 
+# ---------------------------------------------------------------------------
+# Vector index integration (设计 §3.5)
+# ---------------------------------------------------------------------------
+#
+# 召回从「对全部记忆逐条算余弦」换成「向量索引取候选 + 现有打分公式精排」。
+# 索引是进程内设施（:mod:`xijian_api.memory.vector_index`），这里只负责：
+#
+# * 按角色懒加载索引，模型 / 维度 / 条目数对不上时触发后台重建；
+# * 写入路径（create / update / delete / 整合作业）同步做增量 add / remove；
+# * 索引不可用、未就绪、正在重建或维度不符时，召回完全走原来的全量路径。
+#
+# 索引状态本身不落 DictDB —— 它可以从 ``state.memory`` 重建，没有第二条事实源。
+
+#: :func:`_try_embed` 现在总是用这个模型标签写入向量（``embedding.embed``
+#: 的 ``model`` 参数默认值）。索引头与条目上的 ``embedding_model`` 都用它比对。
+#: Model tag written by :func:`_try_embed` today.
+_EMBEDDING_MODEL_TAG = "stub-embedding"
+
+#: 索引注册表与重建线程去重标记（模块级，进程内）。测试通过
+#: :func:`reset_for_testing` 清空。
+#: Per-process index registry and in-flight rebuild markers.
+_INDEX_REGISTRY_LOCK = threading.RLock()
+_INDEXES: dict[str, vector_index_mod.VectorIndex] = {}
+_INDEX_REBUILDING: set[str] = set()
+
+#: 最近一次召回的候选统计。性能测试与诊断读它，按「扫描条数 / 打分条数」
+#: 断言索引确实缩小了候选集，不依赖机器绝对时间。
+#: Candidate statistics of the most recent recall (diagnostics / perf tests).
+_LAST_RECALL_STATS: dict[str, int] = {
+    "scanned": 0,
+    "candidates": 0,
+    "indexed": 0,
+}
+
+
+def last_recall_stats() -> dict[str, int]:
+    """Return candidate statistics of the most recent :func:`recall_search`.
+
+    返回最近一次召回的候选统计（``scanned`` 参与过滤的条数、``candidates``
+    实际打分的条数、``indexed`` 是否走了向量索引）。
+    """
+    return dict(_LAST_RECALL_STATS)
+
+
+def _embedding_signature() -> tuple[str, int]:
+    """Current embedding backend signature — ``(model_tag, dimensions)``.
+
+    当前嵌入后端的签名：模型标签与维度。维度在后端不报告时为 ``0``，
+    由已有条目的向量长度推断（见 :func:`_resolve_index_shape`）。
+    """
+    try:
+        from xijian_api.stubs import embedding as embedding_stub
+
+        dimensions = int(embedding_stub.dimensions() or 0)
+    except Exception:  # noqa: BLE001 — 后端探测失败只意味着「不知道维度」
+        dimensions = 0
+    return _EMBEDDING_MODEL_TAG, dimensions
+
+
+def _indexable_entries(
+    character_id: str,
+    model_tag: str | None = None,
+    dimensions: int | None = None,
+) -> list[dict]:
+    """Entries of one character that may enter the vector index.
+
+    该角色可进索引的条目：未归档、未软删、有向量，且 ``embedding_model``
+    与当前后端一致、维度对得上。``embedding_model`` 不一致的条目不进索引
+    （避免污染），等重建时的重算流程把它们补上。
+    """
+    if model_tag is None or dimensions is None:
+        tag, dims = _embedding_signature()
+        model_tag = tag if model_tag is None else model_tag
+        dimensions = dims if dimensions is None else dimensions
+    entries: list[dict] = []
+    for entry in state.memory.values():
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("archived") or entry.get("deleted_at"):
+            continue
+        vector = entry.get("embedding")
+        if not isinstance(vector, list) or not vector:
+            continue
+        if model_tag and entry.get("embedding_model") != model_tag:
+            continue
+        if dimensions and len(vector) != dimensions:
+            continue
+        entries.append(entry)
+    return entries
+
+
+def _resolve_index_shape(character_id: str) -> tuple[str, int, list[dict]]:
+    """Resolve the index signature and the entries that should be in it.
+
+    解析索引形状：``(模型标签, 维度, 可索引条目)``。维度优先用后端报告的
+    值，后端不报告时取已有向量长度 —— ``hnswlib`` 建图必须知道维度，
+    「后端不说」不能变成「永远没有索引」。
+    """
+    tag, reported = _embedding_signature()
+    entries = _indexable_entries(character_id, tag, reported)
+    dimensions = reported
+    if not dimensions:
+        for entry in entries:
+            vector = entry.get("embedding")
+            if isinstance(vector, list) and vector:
+                dimensions = len(vector)
+                break
+    return tag, dimensions, entries
+
+
+def _get_index(character_id: str | None) -> vector_index_mod.VectorIndex | None:
+    """Return a ready index for ``character_id``, or ``None`` to stay linear.
+
+    取该角色可用的索引；没有、加载中、待重建或签名不符时返回 ``None``，
+    调用方继续走全量路径。首次访问会懒加载快照，快照缺失/不一致则起一个
+    daemon 线程重建，当前这次请求不等它。
+
+    热路径（索引已就绪）只比对嵌入签名，不再扫描 ``state.memory`` ——
+    召回本身不该为了「确认索引还在」多付一次全量遍历。
+    """
+    if not character_id or not vector_index_mod.index_enabled():
+        return None
+    tag, reported = _embedding_signature()
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+    if index is not None:
+        dimensions = reported or index.dimensions
+        if index.model != tag or (
+            index.dimensions and dimensions and index.dimensions != dimensions
+        ):
+            # 运行期换了嵌入后端：旧向量作废，后台重算 + 重建。
+            index.mark_rebuild_needed("embedding_signature_changed")
+            _spawn_index_rebuild(character_id, index, reembed=True)
+            return None
+        if index.is_ready():
+            return index
+        return None
+
+    tag, dimensions, entries = _resolve_index_shape(character_id)
+    if dimensions <= 0:
+        return None
+    with _INDEX_REGISTRY_LOCK:
+        # 首次访问可能被并发召回抢跑，注册表里已经有同一个角色的索引。
+        existing = _INDEXES.get(character_id)
+        if existing is not None:
+            return existing if existing.is_ready() else None
+        index = vector_index_mod.VectorIndex(character_id, dimensions, tag)
+        _INDEXES[character_id] = index
+    if not index.load():
+        index.mark_rebuild_needed("missing_snapshot")
+        _spawn_index_rebuild(character_id, index, reembed=False)
+        return None
+    if index.needs_rebuild(tag, dimensions, len(entries)):
+        _spawn_index_rebuild(character_id, index, reembed=False)
+        return None
+    return index
+
+
+def _spawn_index_rebuild(
+    character_id: str,
+    index: vector_index_mod.VectorIndex,
+    *,
+    reembed: bool,
+) -> bool:
+    """Start a background (re)build once per character.
+
+    每个角色只允许一个后台重建在跑：重复的召回不该堆出一排线程。返回是否
+    真的起了线程。
+    """
+    with _INDEX_REGISTRY_LOCK:
+        if character_id in _INDEX_REBUILDING:
+            return False
+        if index.rebuild_status()["state"] == "rebuilding":
+            return False
+        _INDEX_REBUILDING.add(character_id)
+    thread = threading.Thread(
+        target=_index_rebuild_worker,
+        args=(character_id, index, reembed),
+        name=f"memory-index-rebuild-{character_id}",
+        daemon=True,
+    )
+    thread.start()
+    return True
+
+
+def _reembed_entries(character_id: str) -> int:
+    """Recompute embeddings for entries whose model / dimensions are stale.
+
+    给模型或维度对不上的条目重算嵌入并写回存储，返回更新条数。嵌入失败
+    （后端不可用）的条目保持原样 —— 重建会自动跳过它们，召回继续走线性
+    路径，不阻塞也不报错。
+    """
+    tag, dimensions = _embedding_signature()
+    updated = 0
+    for entry in list(state.memory.values()):
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("archived") or entry.get("deleted_at"):
+            continue
+        vector = entry.get("embedding")
+        needs = (
+            not isinstance(vector, list)
+            or not vector
+            or (tag and entry.get("embedding_model") != tag)
+            or bool(dimensions and len(vector) != dimensions)
+        )
+        if not needs:
+            continue
+        new_vector, new_model = _try_embed(entry.get("content"))
+        if not new_vector:
+            continue
+        entry["embedding"] = new_vector
+        entry["embedding_model"] = new_model
+        entry["updated_at"] = now_ts()
+        # DictDB 的缓存 dict 改了不等于 SQLite 里有，显式写回。
+        state.memory[entry["id"]] = entry
+        updated += 1
+    return updated
+
+
+def _index_rebuild_worker(
+    character_id: str,
+    index: vector_index_mod.VectorIndex,
+    reembed: bool,
+) -> None:
+    """Background worker: optionally re-embed, then rebuild the index.
+
+    后台重建线程：需要时先重算嵌入，再把条目交给索引重建。任何异常都只
+    记日志并清除「正在重建」标记 —— 索引坏了召回仍能走线性路径。
+    """
+    try:
+        if reembed:
+            try:
+                _reembed_entries(character_id)
+            except Exception as exc:  # noqa: BLE001 — 重算失败不阻塞重建流程
+                _LOGGER.warning(
+                    "memory index %s: re-embedding failed: %s", character_id, exc
+                )
+        tag, dimensions, entries = _resolve_index_shape(character_id)
+        index.rebuild(
+            entries,
+            model=tag,
+            dimensions=dimensions or index.dimensions,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.warning(
+            "memory index %s: rebuild scheduling failed: %s", character_id, exc
+        )
+    finally:
+        with _INDEX_REGISTRY_LOCK:
+            _INDEX_REBUILDING.discard(character_id)
+
+
+def _index_add_entry(record: dict) -> None:
+    """Incrementally index one freshly written record (best effort).
+
+    写入后增量更新索引。索引还没建、正在重建、模型不符或向量缺失时静默
+    跳过 —— 下一次重建会把这条补进去。
+    """
+    try:
+        character_id = record.get("character_id")
+        if not character_id:
+            return
+        vector = record.get("embedding")
+        if not isinstance(vector, list) or not vector:
+            return
+        tag, dimensions = _embedding_signature()
+        if record.get("embedding_model") != tag:
+            return
+        if dimensions and len(vector) != dimensions:
+            return
+        with _INDEX_REGISTRY_LOCK:
+            index = _INDEXES.get(character_id)
+        if index is None or not index.is_ready():
+            return
+        if index.model != tag or (index.dimensions and index.dimensions != len(vector)):
+            return
+        index.add(record["id"], vector)
+        index.save_if_due()
+    except Exception as exc:  # noqa: BLE001 — 索引更新失败绝不拖累记忆写入
+        _LOGGER.debug("memory index incremental add failed: %s", exc)
+
+
+def _index_remove_entry(entry_id: str) -> None:
+    """Drop one entry from whichever index holds it (best effort).
+
+    从索引里移除一条记忆（删除 / 软删 / 归档 / 过载压缩）。索引不存在时
+    什么都不做。
+    """
+    try:
+        with _INDEX_REGISTRY_LOCK:
+            indexes = list(_INDEXES.values())
+        for index in indexes:
+            if index.remove(entry_id):
+                index.save_if_due()
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.debug("memory index incremental remove failed: %s", exc)
+
+
+def index_status(character_id: str) -> dict | None:
+    """Return the live index status for ``character_id`` (``None`` if absent).
+
+    返回该角色索引的状态；还没建过索引时返回 ``None``。UI 可以据此显示
+    「记忆索引重建中」。
+    """
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+    return index.rebuild_status() if index is not None else None
+
+
+def build_index_now(character_id: str) -> dict:
+    """Build the index synchronously — tests and explicit warm-up.
+
+    同步构建该角色的索引（测试与显式预热用），返回构建结果摘要。没有可用
+    向量时返回 ``{"built": False}``，不抛异常。
+    """
+    tag, dimensions, entries = _resolve_index_shape(character_id)
+    if dimensions <= 0:
+        return {"built": False, "reason": "no_embeddings", "entry_count": 0}
+    index = vector_index_mod.VectorIndex(character_id, dimensions, tag)
+    count = index.build(entries, model=tag, dimensions=dimensions)
+    with _INDEX_REGISTRY_LOCK:
+        _INDEXES[character_id] = index
+    return {
+        "built": True,
+        "entry_count": count,
+        "dimensions": dimensions,
+        "backend": index.rebuild_status()["backend"],
+    }
+
+
+def rebuild_index(
+    character_id: str,
+    *,
+    reembed: bool = False,
+    wait: bool = False,
+) -> dict:
+    """Trigger a background index rebuild (``reembed`` also recomputes vectors).
+
+    触发后台重建；``reembed=True`` 时先重算嵌入（换模型 / 换维度的场景）。
+    ``wait=True`` 只给测试用：等重建线程结束。
+    """
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+    if index is None:
+        return {"scheduled": False, "reason": "no_index"}
+    scheduled = _spawn_index_rebuild(character_id, index, reembed=reembed)
+    if wait and scheduled:
+        # 重建分两段（可选的重算嵌入 + 索引构建），两段的标志不同；等到
+        # 「既没有后台工作线程、索引也不在 rebuilding」才算完成。
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            with _INDEX_REGISTRY_LOCK:
+                worker_busy = character_id in _INDEX_REBUILDING
+            if not worker_busy and index.rebuild_status()["state"] != "rebuilding":
+                break
+            time.sleep(0.02)
+    status = index.rebuild_status()
+    return {"scheduled": scheduled, **status}
+
+
 def _new_entry(payload: dict) -> dict:
     """Build a fully-typed memory record from a payload.
 
@@ -209,11 +665,13 @@ def _new_entry(payload: dict) -> dict:
         entry_type = "long" if importance_f >= DEFAULT_LONG_TERM_IMPORTANCE_MIN else "short"
 
     source = payload.get("source") or legacy_attributes.get("category") or "manual"
+    visibility = _coerce_visibility(payload.get("visibility"))
 
     record = {
         "id": gen_memory_id(),
         "object": "memory.entry",
         "character_id": payload.get("character_id"),
+        "visibility": visibility,
         "type": entry_type,
         "content": payload.get("content", ""),
         "importance": importance_f,
@@ -228,6 +686,10 @@ def _new_entry(payload: dict) -> dict:
         "deleted_at": None,
         "embedding": None,
         "embedding_model": None,
+        # 设计 §3.7 / §3.8：重要性理由、长期记忆过期标记、合并来源。
+        "importance_reason": payload.get("importance_reason"),
+        "expired_at": payload.get("expired_at"),
+        "merged_from": list(payload.get("merged_from") or []),
         # Legacy compatibility — keep the old shape available so the
         # existing route layer (and any callers reading ``attributes``)
         # keep working without forcing an immediate migration.
@@ -256,13 +718,96 @@ def _new_entry(payload: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Soft-delete cleanup (设计 §3.8)
+# ---------------------------------------------------------------------------
+
+#: 模块级清理节流状态。用 ``time.monotonic()`` 计时，系统时钟回拨不会让清理
+#: 停摆；``None`` 表示本次进程还没扫过。
+#: Throttle state for the opportunistic cleanup pass.
+_purge_lock = threading.Lock()
+_last_purge_at: float | None = None
+
+
+def purge_expired_deletions(now: int | None = None) -> int:
+    """Permanently remove entries whose soft-delete window has elapsed.
+
+    永久移除软删除保留期已过的条目，返回删除条数。
+
+    ``deleted_at`` 早于 ``now - SOFT_DELETE_RETENTION_SECONDS`` 的条目被移出
+    存储；时间戳正好落在边界上的保留（用 ``<`` 而不是 ``<=``，7 天整仍可恢复）。
+    非数字的坏 ``deleted_at`` 跳过并留给人工处理，一条坏数据不该让整轮清理作废。
+
+    未删除的条目完全不碰：这条路径只处理 ``deleted_at`` 非空的记录。
+    """
+    ts = int(now if now is not None else now_ts())
+    cutoff = ts - SOFT_DELETE_RETENTION_SECONDS
+    expired: list[str] = []
+    for key, entry in list(state.memory.items()):
+        deleted_at = entry.get("deleted_at")
+        if not deleted_at:
+            continue
+        try:
+            deleted_ts = int(deleted_at)
+        except (TypeError, ValueError):
+            _LOGGER.warning(
+                "memory entry %s has a non-numeric deleted_at %r; skipping purge",
+                key,
+                deleted_at,
+            )
+            continue
+        if deleted_ts < cutoff:
+            expired.append(key)
+    for key in expired:
+        state.memory.pop(key, None)
+        _index_remove_entry(key)
+    if expired:
+        _LOGGER.info(
+            "purged %d soft-deleted memory entries (retention %ds)",
+            len(expired),
+            SOFT_DELETE_RETENTION_SECONDS,
+        )
+    return len(expired)
+
+
+def _maybe_purge(now: int | None = None) -> int:
+    """Run :func:`purge_expired_deletions` at most once every 60 seconds.
+
+    以 60 秒为最小间隔顺带跑一次清理，返回本轮删除的条数。
+
+    之所以节流而不是每次都扫：清理挂在 ``create`` / ``record_dialogue`` /
+    ``list_all`` 的入口上，全量扫描跟着每次读写跑会把延迟摊到每个请求上。
+    不新起线程 —— 后台线程的生命周期没人管，测试里还会在断言之后偷偷改状态。
+    """
+    global _last_purge_at
+    clock = time.monotonic()
+    with _purge_lock:
+        if (
+            _last_purge_at is not None
+            and clock - _last_purge_at < _PURGE_MIN_INTERVAL_SECONDS
+        ):
+            return 0
+        _last_purge_at = clock
+    return purge_expired_deletions(now=now)
+
+
+# ---------------------------------------------------------------------------
 # Public CRUD
 # ---------------------------------------------------------------------------
 
 
 def create(payload: dict) -> dict:
+    """Create a memory entry and return the stored record.
+
+    创建一条记忆条目并返回落库后的记录。
+
+    入口顺带跑一次清理（节流到 60 秒一次），这样长期在线的进程不需要额外的
+    调度器也能把过期软删条目收掉。``visibility`` 非法时抛
+    :class:`MemoryValidationError`，不落任何数据。
+    """
+    _maybe_purge()
     record = _new_entry(payload)
     state.memory[record["id"]] = record
+    _index_add_entry(record)
     _notify_modified(record.get("character_id"))
     return record
 
@@ -288,8 +833,37 @@ def list_all(
     tags: list[str] | None = None,
     importance: str | None = None,
     type: str | None = None,  # noqa: A002 — match SQL column name
+    include_deleted: bool = False,
+    include_private: bool = False,
 ) -> list[dict]:
+    """List memory entries, hiding soft-deleted and foreign-private records.
+
+    列出记忆条目；默认隐藏软删除的条目与不属于该角色的可见性为 ``private``
+    的条目。
+
+    Parameters
+    ----------
+    include_deleted:
+        ``True`` 时把 ``deleted_at`` 非空的条目也返回（回收站视图）。默认
+        ``False`` —— 软删除的条目不该出现在任何普通列表里。
+    include_private:
+        ``True`` 时不做可见性过滤。默认 ``False``，此时 ``visibility ==
+        "private"`` 的条目只在 ``character_id`` 明确匹配时出现：private 的
+        语义是「仅角色自己」，旁人或全局列表不该看到。
+
+    入口顺带跑一次清理（节流到 60 秒一次），过期的软删条目在这里被真正收掉。
+    """
+    _maybe_purge()
     items = list(state.memory.values())
+    if not include_deleted:
+        items = [it for it in items if not it.get("deleted_at")]
+    if not include_private:
+        items = [
+            it
+            for it in items
+            if it.get("visibility") != "private"
+            or (character_id is not None and it.get("character_id") == character_id)
+        ]
     if character_id:
         items = [it for it in items if it.get("character_id") == character_id]
     if tags:
@@ -313,6 +887,7 @@ def update(entry_id: str, patch: dict) -> dict | None:
     record = state.memory.get(entry_id)
     if record is None:
         return None
+    vector_changed = False
     if "content" in patch:
         record["content"] = patch["content"]
         # Content changed → re-embed so the stored vector stays
@@ -320,12 +895,15 @@ def update(entry_id: str, patch: dict) -> dict | None:
         embedding, embedding_model = _try_embed(record["content"])
         record["embedding"] = embedding
         record["embedding_model"] = embedding_model
+        vector_changed = True
     if "embedding" in patch:
         record["embedding"] = (
             patch["embedding"] if isinstance(patch["embedding"], list) else None
         )
+        vector_changed = True
     if "embedding_model" in patch:
         record["embedding_model"] = patch["embedding_model"]
+        vector_changed = True
     if "tags" in patch:
         record["tags"] = _normalise_tags(patch["tags"])
     if "attributes" in patch:
@@ -337,7 +915,17 @@ def update(entry_id: str, patch: dict) -> dict | None:
         record["decay_score"] = _coerce_decay_score(patch["decay_score"])
     if "type" in patch and patch["type"] in {"long", "short"}:
         record["type"] = patch["type"]
+    if "visibility" in patch:
+        record["visibility"] = _coerce_visibility(patch["visibility"])
     record["updated_at"] = now_ts()
+    # DictDB 的读返回缓存里同一个 dict，但只有 __setitem__ 会写进 SQLite；
+    # 显式写回，PATCH 的结果在进程重启后仍然在。
+    state.memory[entry_id] = record
+    if vector_changed:
+        # 向量变了：先从索引摘掉旧向量，再按新向量放回去（维度 / 模型不符
+        # 时 _index_add_entry 会自己跳过）。
+        _index_remove_entry(entry_id)
+        _index_add_entry(record)
     _notify_modified(record.get("character_id"))
     return record
 
@@ -345,22 +933,30 @@ def update(entry_id: str, patch: dict) -> dict | None:
 def delete(entry_id: str) -> bool:
     """Soft-delete a memory entry by setting ``deleted_at``.
 
+    通过写入 ``deleted_at`` 软删除一条记忆，返回条目是否存在。
+
     Returns ``True`` if the entry existed and was marked as deleted,
     ``False`` if it was not found.  Soft-deleted entries are retained
-    in the store for 7 days (configurable via
-    :data:`SOFT_DELETE_RETENTION_SECONDS`) before the cleanup job
-    removes them permanently.
+    in the store for :data:`SOFT_DELETE_RETENTION_SECONDS` (7 days)
+    before :func:`purge_expired_deletions` removes them permanently,
+    so the recycle bin can still restore them inside the undo window.
 
     Hard ``pop`` is avoided so that A1.1 backup/restore can still
-    reference soft-deleted entries during a 7-day undo window.
-    未找到。
+    reference soft-deleted entries during the 7-day undo window.
 
+    这里刻意不做 ``pop``：7 天撤销窗口内 A1.1 的备份/恢复还要能引用这些条目。
+    软删除的条目从此不再进入任何普通读取路径（``list_all`` / ``search`` /
+    ``recall_search`` / ``load_context`` / ``consolidate``），只有显式的
+    ``include_deleted=True`` 能看到。
     """
     record = state.memory.get(entry_id)
     if record is None:
         return False
     record["deleted_at"] = now_ts()
     record["updated_at"] = now_ts()
+    # 写回落盘：DictDB 的缓存 dict 改了不等于 SQLite 里有。
+    state.memory[entry_id] = record
+    _index_remove_entry(entry_id)
     _notify_modified(record.get("character_id"))
     return True
 
@@ -376,6 +972,10 @@ def search(
 
     New callers should prefer :func:`recall_search`, which applies the
     importance / decay ranking defined in the A1.2 spec.
+
+    旧关键词搜索，按匹配分排序。软删除（``deleted_at`` 非空）与已归档的条目
+    一律跳过；可见性过滤不在这里做（这个入口按 ``character_id`` 收窄，调用方
+    自己决定是谁在搜），``recall_search`` / ``load_context`` 才做 private 过滤。
     """
     q = (query or "").lower()
     items = list(state.memory.values())
@@ -384,7 +984,7 @@ def search(
 
     hits: list[dict] = []
     for it in items:
-        if it.get("archived"):
+        if it.get("archived") or it.get("deleted_at"):
             continue
         content = (it.get("content") or "").lower()
         if not content:
@@ -573,6 +1173,9 @@ def apply_decay_and_promote(
     for entry in state.memory.values():
         if character_id and entry.get("character_id") != character_id:
             continue
+        # 软删除的条目不参与衰减结算，也不能被晋升回长期记忆 —— 用户已经删了它。
+        if entry.get("deleted_at"):
+            continue
         if (entry.get("type") or "short") != "short":
             continue
         live_decay = compute_decay_score(entry, now=now, rate=rate)
@@ -618,6 +1221,10 @@ def recall_search(
     ``live_decay_score`` is :func:`compute_decay_score` evaluated at
     ``now`` (i.e. transient — we don't mutate the stored score here).
 
+    Filtering / 过滤: 已归档、已软删除（``deleted_at`` 非空）以及不属于
+    ``character_id`` 的 ``private`` 条目不参与打分。``character_id`` 为
+    ``None`` 时视为「不知道是谁在回忆」，private 条目一律排除。
+
     Side effect: when ``bump_access`` is True (default), the top
     ``top_k`` hits get their ``access_count`` incremented and
     ``last_access_at`` updated to ``now``.  This makes the recall
@@ -629,8 +1236,21 @@ def recall_search(
     items = list(state.memory.values())
     if character_id:
         items = [it for it in items if it.get("character_id") == character_id]
-    # 归档的记忆不再参与召回（整合时被判定为重复或淡掉的那部分）
-    items = [it for it in items if not it.get("archived")]
+    # 归档、软删除的记忆都不再参与召回：归档是整合判定的「重复或已淡掉」，
+    # 软删除是用户的明确删除（7 天撤销窗口内仍留在库里，但读不到）。
+    items = [
+        it
+        for it in items
+        if not it.get("archived") and not it.get("deleted_at")
+    ]
+    # private 记忆只有角色本人在召回时能看到。调用方没给 character_id 时
+    # 等于「不知道是谁在回忆」，private 一律排除。
+    items = [
+        it
+        for it in items
+        if it.get("visibility") != "private"
+        or (character_id is not None and it.get("character_id") == character_id)
+    ]
 
     # Query embedding — best-effort, never blocks the keyword path.
     query_embedding: list[float] | None = None
@@ -640,11 +1260,48 @@ def recall_search(
         q_data = q_payload.get("data") or []
         if q_data and isinstance(q_data[0].get("embedding"), list):
             query_embedding = [float(v) for v in q_data[0]["embedding"]]
-    except Exception:  # noqa: BLE001 — semantic path is optional
+    except Exception as exc:  # noqa: BLE001 — semantic path is optional
+        # 嵌入后端不可用不是错误：本次召回退到纯关键词。记 debug 是为了
+        # 「搜不到相关记忆」时有据可查（以前这里是静默的）。
+        _LOGGER.debug(
+            "memory recall: query embedding failed (%s); keyword-only recall", exc
+        )
         query_embedding = None
 
+    # ---- 向量索引粗召回（设计 §3.5） --------------------------------------
+    # 索引只负责把候选缩到 top_k*3；是否命中、如何排序仍由下面的打分公式
+    # 决定。索引不可用 / 未就绪 / 正在重建 / 维度不符时整段跳过，走回原来
+    # 的全量余弦路径，行为与今天一致。
+    candidate_entries: list[dict] | None = None
+    index = _get_index(character_id) if query_embedding else None
+    if index is not None and query_embedding:
+        index_hits = index.search(query_embedding, k=max(1, int(top_k)) * 3)
+        if index_hits is not None:
+            candidate_ids = {entry_id for entry_id, _ in index_hits}
+            # 关键词命中与向量候选取并集：索引只按语义裁剪，关键词命中不能
+            # 被截断，否则结果集合会与旧路径产生差异。
+            for entry in items:
+                if _text_match_score(query, entry) > 0.0:
+                    candidate_ids.add(entry["id"])
+            candidate_entries = [
+                it for it in items if it.get("id") in candidate_ids
+            ]
+    if candidate_entries is None:
+        candidate_entries = items
+        _LAST_RECALL_STATS.update(
+            {"scanned": len(items), "candidates": len(items), "indexed": 0}
+        )
+    else:
+        _LAST_RECALL_STATS.update(
+            {
+                "scanned": len(items),
+                "candidates": len(candidate_entries),
+                "indexed": 1,
+            }
+        )
+
     hits: list[dict] = []
-    for entry in items:
+    for entry in candidate_entries:
         text_score = _text_match_score(query, entry)
         semantic_score = 0.0
         if query_embedding:
@@ -685,6 +1342,15 @@ def _normalise_content(raw: Any) -> str:
     return " ".join(str(raw or "").split()).casefold()
 
 
+def normalise_content(raw: Any) -> str:
+    """Public alias of the dedup normaliser (whitespace + case folded).
+
+    判重规范化函数的公开别名：压掉空白与大小写差异，供异步写入器的
+    入队去重键复用，避免两处各写一份慢慢漂移。
+    """
+    return _normalise_content(raw)
+
+
 def consolidate(character_id: str | None = None, *, now: int | None = None) -> dict:
     """睡眠期整理：合并重复、转长期、归档已经淡掉的短记忆。
 
@@ -693,30 +1359,38 @@ def consolidate(character_id: str | None = None, *, now: int | None = None) -> d
 
     结算强度时同时把 ``last_access_at`` 拨到 ``now``：只降 ``decay_score``
     而不动时钟，下次计算会拿新基准再衰减一遍，等于同一段时间算了两次。
+
+    软删除（``deleted_at`` 非空）的条目直接不进入本轮：不合并、不结算、不归档，
+    更不会被重新晋升回长期记忆。用户删掉的东西不该被整理流程复活。
+
+    合并只在同一可见性档内进行 —— 一条 private 的 NPC 经历不该把同内容的
+    shared 条目挤成 ``archived``。
     """
     ts = now if now is not None else now_ts()
     stats = {"scanned": 0, "merged": 0, "promoted": 0, "archived": 0}
     items = [
         entry for entry in state.memory.values()
-        if character_id is None or entry.get("character_id") == character_id
+        if (character_id is None or entry.get("character_id") == character_id)
+        and not entry.get("deleted_at")
     ]
     stats["scanned"] = len(items)
 
     # 1) 合并重复：同一角色下内容一致的多条，只留信息量最大的那条
-    keepers: dict[str, dict] = {}
+    keepers: dict[tuple[str, str], dict] = {}
     for entry in sorted(items, key=lambda e: (float(e.get("importance") or 0),
                                               e.get("created_at") or 0)):
         key = _normalise_content(entry.get("content"))
         if not key:
             continue
-        keeper = keepers.get(key)
+        merge_key = (key, entry.get("visibility") or DEFAULT_VISIBILITY)
+        keeper = keepers.get(merge_key)
         if keeper is None:
-            keepers[key] = entry
+            keepers[merge_key] = entry
             continue
         keeper["archived"] = True
         keeper["archived_reason"] = "duplicate"
         stats["merged"] += 1
-        keepers[key] = entry
+        keepers[merge_key] = entry
         entry.pop("archived", None)
 
     # 2) 逐条结算：够格转长期，太弱又不要紧的归档
@@ -735,6 +1409,10 @@ def consolidate(character_id: str | None = None, *, now: int | None = None) -> d
             entry["archived"] = True
             entry["archived_reason"] = "faded"
             stats["archived"] += 1
+    # 归档的条目不参与召回，索引里也不该留着它们。
+    for entry in items:
+        if entry.get("archived"):
+            _index_remove_entry(entry["id"])
     return stats
 
 
@@ -765,17 +1443,253 @@ def bump_access(entry_ids: list[str], *, now: int | None = None) -> dict:
     the conversation are seen as "accessed" (A1.2 §关键流程: 更新
     access_count / last_access_at / decay_score).  Missing ids are
     silently skipped.
+
+    Design §3.10 also asks for a citation boost: an entry that was actually
+    cited by the answer gets ``importance_boost_on_citation`` added to its
+    importance (clamped to :data:`IMPORTANCE_MAX`).  The boost comes from the
+    character's ``character_memory_config`` so a character can opt out by
+    setting it to 0.
+
+    同时按设计 §3.10 给被引用的条目加``importance_boost_on_citation``（默认
+    0.1，夹到上限）；加成读角色自己的 ``character_memory_config``，设 0 即不加。
     """
     ts = now if now is not None else now_ts()
     bumped = 0
+    boost_cache: dict[str, float] = {}
     for entry_id in entry_ids or []:
         record = state.memory.get(entry_id)
         if record is None:
             continue
+        character_id = str(record.get("character_id") or "")
+        boost = boost_cache.get(character_id)
+        if boost is None:
+            try:
+                cfg = memory_config_stub.get(character_id)
+                boost = float(cfg.get("importance_boost_on_citation", 0.1) or 0.0)
+            except Exception:  # noqa: BLE001 — a bad config must not block bookkeeping
+                boost = 0.0
+            boost_cache[character_id] = boost
+        if boost > 0:
+            current = float(record.get("importance", 0.0) or 0.0)
+            record["importance"] = round(min(IMPORTANCE_MAX, current + boost), 4)
+            record["updated_at"] = ts
         record["access_count"] = int(record.get("access_count", 0) or 0) + 1
         record["last_access_at"] = ts
+        # DictDB 的缓存 dict 改了不等于 SQLite 里有，显式写回。
+        state.memory[entry_id] = record
         bumped += 1
     return {"bumped": bumped}
+
+
+def _strip_sentence_punctuation(text: str) -> str:
+    """Drop surrounding sentence punctuation from ``text``.
+
+    去掉首尾的句子标点，避免「你好！」「在吗……」匹配不上寒暄词表。
+    """
+    return str(text or "").strip().strip(" \t\r\n。！？!?.,，~～…\"'“”‘’")
+
+
+def _is_pure_greeting(text: str) -> bool:
+    """Return whether ``text`` is nothing but a greeting / filler word.
+
+    判断一段文本是否「纯寒暄」：去掉标点后只由问候语或语气词组成。
+    """
+    cleaned = _strip_sentence_punctuation(text)
+    if not cleaned:
+        return False
+    lowered = cleaned.casefold()
+    if lowered in _GREETING_TOKENS:
+        return True
+    for separator in (" ", "\t", "\n", ",", "，", "。", ".", "!", "！", "?", "？", "~", "～", "、"):
+        lowered = lowered.replace(separator, " ")
+    tokens = [token for token in lowered.split(" ") if token]
+    return bool(tokens) and all(token in _GREETING_TOKENS for token in tokens)
+
+
+def score_importance(
+    payload: dict,
+    *,
+    base: float = DEFAULT_IMPORTANCE_SCORE,
+) -> tuple[float, str]:
+    """Score a dialogue payload with the design §3.7 rule table.
+
+    按设计 §3.7 的表给对话记忆打分，返回 ``(importance, importance_reason)``。
+
+    Signals are additive on top of ``base``:
+
+    * 用户消息长度 > 80 字 → +0.10
+    * 含承诺类词（答应 / 保证 / 约定 / 记住 / 生日 / 纪念日）→ +0.20
+    * 含情绪词（喜欢 / 讨厌 / 难过 / 开心）→ +0.10
+    * 纯寒暄（你好 / 在吗 / 嗯 / 哦 …）→ -0.20
+    * 助手回复被引用审查 block 过 → +0.15
+    * 来自世界事件 / 剧情节点 → 固定 0.6（不再叠加其它信号）
+
+    The result is clamped to ``[IMPORTANCE_MIN, IMPORTANCE_MAX]`` and the
+    reason string lists every signal that fired, so the WebUI and debug
+    tooling can explain the number.
+
+    结果夹到 ``[IMPORTANCE_MIN, IMPORTANCE_MAX]``；``importance_reason`` 逐条
+    列出命中的信号，供 UI 展示与排查。
+    """
+    source = str(payload.get("source") or "")
+    if source in _WORLD_EVENT_SOURCES:
+        return 0.6, f"source={source}（世界事件/剧情节点固定 0.6）"
+
+    user_text = str(payload.get("user_text") or payload.get("content") or "").strip()
+    importance = float(base)
+    reasons = [f"base={importance:.2f}"]
+
+    if len(user_text) > 80:
+        importance += 0.1
+        reasons.append("用户消息长度>80 字 +0.10")
+
+    promise_hits = [word for word in _PROMISE_WORDS if word in user_text]
+    if promise_hits:
+        importance += 0.2
+        reasons.append("承诺类词(" + "/".join(promise_hits) + ") +0.20")
+
+    emotion_hits = [word for word in _EMOTION_WORDS if word in user_text]
+    if emotion_hits:
+        importance += 0.1
+        reasons.append("情绪词(" + "/".join(emotion_hits) + ") +0.10")
+
+    if _is_pure_greeting(user_text):
+        importance -= 0.2
+        reasons.append("纯寒暄 -0.20")
+
+    if payload.get("citation_blocked"):
+        importance += 0.15
+        reasons.append("引用审查拦截 +0.15")
+
+    clamped = max(IMPORTANCE_MIN, min(IMPORTANCE_MAX, importance))
+    if abs(clamped - importance) > 1e-9:
+        reasons.append(f"clamp→{clamped:.2f}")
+    return round(clamped, 2), "; ".join(reasons)
+
+
+def _lengths_similar(first: str, second: str) -> bool:
+    """Return whether two texts are close enough in length for a merge.
+
+    两条内容长度差不超过较长者的 20% 才算「长度相近」。
+    """
+    len_a = len(first or "")
+    len_b = len(second or "")
+    longest = max(len_a, len_b)
+    if longest == 0:
+        return False
+    return abs(len_a - len_b) <= longest * _SEMANTIC_DEDUP_LENGTH_RATIO
+
+
+def _find_exact_duplicate(character_id: str, normalised: str) -> dict | None:
+    """Return the live entry whose normalised content matches exactly.
+
+    在同角色的存活条目里找规范化内容完全一致的那一条。
+    """
+    for entry in state.memory.values():
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("deleted_at") or entry.get("archived"):
+            continue
+        if _normalise_content(entry.get("content")) == normalised:
+            return entry
+    return None
+
+
+def _find_semantic_duplicate(
+    character_id: str,
+    record: dict,
+    *,
+    threshold: float,
+) -> dict | None:
+    """Return the most similar live entry above ``threshold`` (or ``None``).
+
+    在同角色存活条目里找余弦相似度最高、超过阈值且长度相近的那一条。
+    """
+    embedding = record.get("embedding")
+    if not embedding:
+        return None
+    best: tuple[float, dict] | None = None
+    for entry in state.memory.values():
+        if entry.get("id") == record.get("id"):
+            continue
+        if entry.get("character_id") != character_id:
+            continue
+        if entry.get("deleted_at") or entry.get("archived"):
+            continue
+        other = entry.get("embedding")
+        if not other:
+            continue
+        if not _lengths_similar(
+            str(record.get("content") or ""), str(entry.get("content") or "")
+        ):
+            continue
+        similarity = _cosine_similarity(list(embedding), list(other))
+        if similarity <= threshold:
+            continue
+        if best is None or similarity > best[0]:
+            best = (similarity, entry)
+    return best[1] if best else None
+
+
+def _merge_duplicates(keeper: dict, loser: dict, *, now: int) -> dict:
+    """Archive ``loser`` into ``keeper`` (design §3.7 duplicate merge).
+
+    合并重复：保留重要性高的一条，另一条标 ``archived`` +
+    ``archived_reason="duplicate"``，并把被合并条目的 ``source_ref_id``
+    （缺失时用条目 id）记进保留条目的 ``merged_from``。
+    """
+    loser["archived"] = True
+    loser["archived_reason"] = "duplicate"
+    loser["updated_at"] = now
+    state.memory[loser["id"]] = loser
+    _index_remove_entry(loser["id"])
+    merged_from = keeper.setdefault("merged_from", [])
+    reference = loser.get("source_ref_id") or loser.get("id")
+    if reference and reference not in merged_from:
+        merged_from.append(reference)
+    reinforce(keeper, now=now)
+    keeper["updated_at"] = now
+    state.memory[keeper["id"]] = keeper
+    return keeper
+
+
+def mark_expired(entry_id: str, *, now: int | None = None) -> dict | None:
+    """Mark a long-term memory entry as expired (design §3.8).
+
+    把一条长期记忆标记为过期：``expired_at`` 置为当前时间后它不再进入
+    ``load_context``，但仍保留在列表里可恢复。只有 ``type="long"`` 的条目
+    可以标记过期，否则抛 :class:`MemoryValidationError`（``code`` 稳定）。
+    找不到条目返回 ``None``。
+    """
+    record = state.memory.get(entry_id)
+    if record is None:
+        return None
+    if (record.get("type") or "short") != "long":
+        raise MemoryValidationError(
+            "只有长期记忆可以标记过期",
+            code="not_long_term_memory",
+            param="entry_id",
+        )
+    ts = int(now if now is not None else now_ts())
+    record["expired_at"] = ts
+    record["updated_at"] = ts
+    state.memory[entry_id] = record
+    return record
+
+
+def restore(entry_id: str, *, now: int | None = None) -> dict | None:
+    """Clear ``expired_at`` so the entry participates in context again.
+
+    恢复一条过期记忆：清掉 ``expired_at``，下一轮 ``load_context`` 重新纳入。
+    找不到条目返回 ``None``。
+    """
+    record = state.memory.get(entry_id)
+    if record is None:
+        return None
+    record["expired_at"] = None
+    record["updated_at"] = int(now if now is not None else now_ts())
+    state.memory[entry_id] = record
+    return record
 
 
 def record_dialogue(
@@ -784,33 +1698,89 @@ def record_dialogue(
     assistant_text: str,
     *,
     source_ref_id: str | None = None,
-    importance: float = 0.5,
+    importance: float | None = None,
     tags: list[str] | None = None,
+    citation_blocked: bool = False,
+    importance_reason: str | None = None,
 ) -> dict:
-    """Write a short-term dialogue memory entry after a conversation.
+    """Write a dialogue memory entry after a conversation.
 
-    A1.2 §关键流程 final step: "写入新产生的短期记忆 (type=short,
-    source=dialogue)".  The content stores a compact exchange summary
-    so the character can recall *what was talked about* later.
+    写入一条对话记忆（设计 §3.7）。
 
-    Returns the created entry.
+    * 重要性：``importance`` 显式给出时按它（``importance_reason`` 可一并
+      传入）；否则调用 :func:`score_importance` 按规则打分并写
+      ``importance_reason``。
+    * 去重：规范化内容命中已有条目时改为 :func:`reinforce` 已有条目，不再新建；
+      向量余弦超过 ``character_memory_config.dedup_semantic_threshold`` 且内容
+      长度相近时合并，保留重要性高的一条，另一条归档为 ``duplicate``。
+    * 清理：顺带跑一次软删除清理（节流到 60 秒一次）。
+
+    Returns the stored entry — the newly created one, the reinforced duplicate,
+    or the keeper when a semantic merge happened.
+    返回落库条目：新建的那条、被强化的重复条目，或语义合并后保留的那条。
     """
+    _maybe_purge()
+    ts = now_ts()
     user_snip = (user_text or "").strip()[:200]
     assistant_snip = (assistant_text or "").strip()[:200]
     content = f"[对话] 用户: {user_snip or '（空）'} | 助手: {assistant_snip or '（空）'}"
-    entry = create(
+
+    if importance is None:
+        importance_f, reason = score_importance(
+            {
+                "character_id": character_id,
+                "user_text": user_text or "",
+                "assistant_text": assistant_text or "",
+                "content": content,
+                "source": "dialogue",
+                "citation_blocked": citation_blocked,
+            }
+        )
+    else:
+        importance_f = round(
+            max(IMPORTANCE_MIN, min(IMPORTANCE_MAX, float(importance))), 4
+        )
+        reason = importance_reason or "explicit"
+
+    duplicate = _find_exact_duplicate(character_id, _normalise_content(content))
+    if duplicate is not None:
+        reinforce(duplicate, now=ts)
+        duplicate["updated_at"] = ts
+        state.memory[duplicate["id"]] = duplicate
+        return duplicate
+
+    record = create(
         {
             "character_id": character_id,
             "type": "short",
             "content": content,
-            "importance": importance,
+            "importance": importance_f,
+            "importance_reason": reason,
             "decay_score": 1.0,
             "source": "dialogue",
             "source_ref_id": source_ref_id,
             "tags": list(tags or ["dialogue"]),
         }
     )
-    return entry
+
+    try:
+        threshold = float(
+            memory_config_stub.get(character_id).get("dedup_semantic_threshold", 0.92)
+        )
+    except Exception:  # noqa: BLE001 — a bad config falls back to the default
+        threshold = 0.92
+    semantic_duplicate = _find_semantic_duplicate(
+        character_id, record, threshold=threshold
+    )
+    if semantic_duplicate is None:
+        return record
+    if float(semantic_duplicate.get("importance") or 0.0) >= float(
+        record.get("importance") or 0.0
+    ):
+        keeper, loser = semantic_duplicate, record
+    else:
+        keeper, loser = record, semantic_duplicate
+    return _merge_duplicates(keeper, loser, now=ts)
 
 
 def forget(*, entry_ids: list[str] | None = None, decay: str | None = None) -> dict:
@@ -890,6 +1860,7 @@ def compress_for_overload(
             continue
         if decay < decay_threshold and importance < importance_threshold:
             state.memory.pop(key, None)
+            _index_remove_entry(key)
             removed += 1
     return {
         "removed": removed,
@@ -923,9 +1894,19 @@ def install_overload_handler() -> dict:
 
 
 def reset_for_testing() -> None:
-    """Allow re-registration of the overload handler between tests."""
-    global _INSTALLED
+    """Allow re-registration of the overload handler between tests.
+
+    测试之间允许重新注册过载处理器，并清掉清理节流状态，让下一条用例的
+    入口清理真正执行一次。向量索引注册表也在这里清空 —— 它与
+    ``state.memory`` 的生命周期绑定，测试重置内存后旧索引必须一起作废。
+    """
+    global _INSTALLED, _last_purge_at
     _INSTALLED = False
+    _last_purge_at = None
+    with _INDEX_REGISTRY_LOCK:
+        _INDEXES.clear()
+        _INDEX_REBUILDING.clear()
+    _LAST_RECALL_STATS.update({"scanned": 0, "candidates": 0, "indexed": 0})
 
 
 # ---------------------------------------------------------------------------
@@ -991,6 +1972,7 @@ def seed_default(character_id: str | None = None) -> None:
         record["updated_at"] = now
         record["last_access_at"] = now
         state.memory[record["id"]] = record
+        _index_add_entry(record)
 
 
 # ---------------------------------------------------------------------------
@@ -1130,6 +2112,12 @@ def load_context(
         ``empty``
             ``True`` when no character_id was supplied or no entries
             matched the configured filters.
+
+    Visibility and soft-delete / 可见性与软删除
+        两个池子都只收 ``character_id`` 明确匹配的条目，所以 ``visibility ==
+        "private"`` 的记忆天然只属于角色本人；``deleted_at`` 非空的条目与
+        ``archived`` 一样整条跳过 —— 软删除之后下一轮对话不会再想起它。
+
     确定性。
 
     """
@@ -1162,6 +2150,9 @@ def load_context(
         for entry in state.memory.values()
         if (entry.get("character_id") == character_id
             and not entry.get("archived")
+            and not entry.get("deleted_at")
+            # 设计 §3.8：标记过期（expired_at）的长期记忆不进上下文，但保留可恢复。
+            and not entry.get("expired_at")
             and (entry.get("type") or "short") == "long"
             and float(entry.get("importance", 0.0) or 0.0)
             >= float(cfg["long_term_importance_min"]))
@@ -1183,6 +2174,12 @@ def load_context(
         if entry.get("character_id") != character_id:
             continue
         if entry.get("archived"):
+            continue
+        # 软删除的条目不进上下文：删了就下一轮对话不该再想起来。
+        if entry.get("deleted_at"):
+            continue
+        # 过期的长期记忆同样不进上下文（短期条目不会带 expired_at）。
+        if entry.get("expired_at"):
             continue
         if (entry.get("type") or "short") != "short":
             continue
@@ -1282,6 +2279,18 @@ __all__ = [
     "DEFAULT_SHORT_TERM_DECAY_RATE",
     "DEFAULT_SHORT_TERM_IMPORTANCE_MIN",
     "DEFAULT_LONG_TERM_IMPORTANCE_MIN",
+    "DEFAULT_IMPORTANCE_SCORE",
+    "IMPORTANCE_MIN",
+    "IMPORTANCE_MAX",
+    "SOFT_DELETE_RETENTION_SECONDS",
+    "DEFAULT_VISIBILITY",
+    "VISIBILITY_VALUES",
+    "MemoryValidationError",
+    "score_importance",
+    "normalise_content",
+    "mark_expired",
+    "restore",
+    "purge_expired_deletions",
     "compute_decay_score",
     "should_promote_to_long",
     "promote_to_long",
@@ -1300,6 +2309,11 @@ __all__ = [
     "bump_access",
     "record_dialogue",
     "forget",
+    # 向量索引（设计 §3.5）
+    "last_recall_stats",
+    "index_status",
+    "build_index_now",
+    "rebuild_index",
     # A5.4 cross-link
     "COMPRESS_DECAY_THRESHOLD",
     "COMPRESS_IMPORTANCE_THRESHOLD",

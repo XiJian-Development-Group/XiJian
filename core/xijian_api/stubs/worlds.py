@@ -296,15 +296,45 @@ def update(world_id: str, patch: dict) -> dict | None:
     return record
 
 
+def _clear_character_bindings(world_id: str) -> int:
+    """Unbind every character pointing at ``world_id``.
+
+    The characters themselves (and their memories) survive; only
+    ``assigned_world`` is cleared.  Called by :func:`delete` and
+    :func:`confirm_reset` so a world that no longer exists can never
+    leave a dangling binding behind.  Returns the number of characters
+    that were bound.
+    解除所有指向 ``world_id`` 的角色绑定：角色本身与记忆保留，
+    只清空 ``assigned_world``。由 :func:`delete` 与 :func:`confirm_reset`
+    调用，避免世界消失后留下悬空绑定。返回受影响角色数。
+    """
+    # Lazy import — characters imports this module back for validation.
+    # 惰性导入 —— characters 反向导入本模块做校验。
+    from xijian_api.stubs import characters as chars_stub
+
+    cleared = chars_stub.clear_world_bindings(world_id)
+    if cleared:
+        _audit(world_id, "character_bindings_cleared", actor="system",
+               payload={"count": cleared})
+    return cleared
+
+
 def delete(world_id: str) -> bool:
     """Delete a world.  NPC / env / compute-config records are
     kept — the audit trail needs them.  A ``delete`` audit entry
     is written before removal so the breadcrumb is on disk.
+
+    Characters bound to the world keep their records; only their
+    ``assigned_world`` binding is cleared.
+    删除世界。NPC / 环境 / 计算配置记录保留 —— 审计链需要它们。
+    删除前写入 ``delete`` 审计条目，以便面包屑落盘。
+    绑定到该世界的角色保留记录，只清空 ``assigned_world`` 绑定。
     """
     record = state.worlds.get(world_id)
     if record is None:
         return False
     _audit(world_id, "delete", payload={"name": record.get("name")})
+    _clear_character_bindings(world_id)
     # Drop reset tokens for this world — they're meaningless now.
     _reset_tokens.pop(world_id, None)
     state.worlds.pop(world_id, None)
@@ -573,8 +603,12 @@ def confirm_reset(
     env_stub.ensure_environment(world_id)
     wcc_stub.get(world_id)
     _reset_tokens.pop(world_id, None)
+    # A world reset keeps the characters but drops their binding.
+    # 世界重置保留角色，只清除其绑定。
+    cleared_bindings = _clear_character_bindings(world_id)
     _audit(world_id, "reset_finalized", actor="system", payload={
         "wiped_npc_count": len(npcs_in_world),
+        "cleared_character_bindings": cleared_bindings,
     })
     return {"ok": True, "error": None, "world": new_record}
 

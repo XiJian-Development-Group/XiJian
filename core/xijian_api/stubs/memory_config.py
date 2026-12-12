@@ -46,6 +46,12 @@ DEFAULT_FIELDS: dict[str, Any] = {
     "max_context_tokens": 8000,
     "reserve_tokens_for_reply": 2000,
     "force_recall_on_history": 1,
+    # 设计 §3.10 新增三项：自动整合开关、语义去重阈值、被引用时的重要性加成。
+    # Design §3.10 additions: auto-consolidation flag, semantic dedup
+    # threshold, importance boost when the entry is cited.
+    "auto_consolidate": 1,
+    "dedup_semantic_threshold": 0.92,
+    "importance_boost_on_citation": 0.1,
 }
 
 
@@ -61,6 +67,9 @@ _FIELD_BOUNDS: dict[str, tuple] = {
     "max_context_tokens": (int, 100, 10_000_000),
     "reserve_tokens_for_reply": (int, 0, 10_000_000),
     "force_recall_on_history": (int, 0, 1),
+    "auto_consolidate": (int, 0, 1),
+    "dedup_semantic_threshold": (float, 0.0, 1.0),
+    "importance_boost_on_citation": (float, 0.0, 1.0),
 }
 
 
@@ -91,9 +100,11 @@ def _normalise(payload: dict | None, *, character_id: str) -> dict[str, Any]:
     for key in DEFAULT_FIELDS:
         if payload and key in payload and payload[key] is not None:
             base[key] = _coerce_field(key, payload[key])
-    # ``force_recall_on_history`` is an int 0/1 flag — keep it
-    # JSON-friendly so the route layer can return it verbatim.
+    # ``force_recall_on_history`` / ``auto_consolidate`` are int 0/1 flags —
+    # keep them JSON-friendly so the route layer can return them verbatim.
+    # 两个 0/1 开关统一成 int，路由层可以原样返回。
     base["force_recall_on_history"] = int(base["force_recall_on_history"])
+    base["auto_consolidate"] = int(base["auto_consolidate"])
     base["updated_at"] = now_ts()
     return base
 
