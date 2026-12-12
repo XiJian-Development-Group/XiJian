@@ -26,6 +26,7 @@ from flask import Blueprint, jsonify, request
 
 from xijian_api.errors import ApiError
 from xijian_api.pagination import paginate
+from xijian_api.stubs import character_motion_select as motion_select_stub
 from xijian_api.stubs import character_state as cs_stub
 from xijian_api.stubs import characters as chars_stub
 from xijian_api.stubs import dialogue_style as ds_stub
@@ -254,6 +255,39 @@ def create_character_motion(character_id: str):
     except chars_stub.CharacterError as exc:
         raise _character_error(exc) from exc
     return jsonify(record), 201
+
+
+@bp.post("/v1/xijian/characters/<character_id>/motions/select")
+def select_character_motion(character_id: str):
+    """Pick a motion for the WebUI stage or a behaviour binding.
+
+    为 WebUI 舞台或状态行为绑定挑选一条动作记录。请求体可带
+    ``emotion`` / ``tags`` / ``behavior``；没有匹配时返回 ``data: null``，
+    调用方据此退回本地规则或只改表情。
+    """
+    _require_character(character_id)
+    payload = request.get_json(silent=True) or {}
+    emotion = payload.get("emotion")
+    behavior = payload.get("behavior")
+    tags = payload.get("tags")
+    if emotion is not None and not isinstance(emotion, str):
+        raise ApiError(400, "`emotion` must be a string", "invalid_request_error",
+                       code="invalid_emotion", param="emotion")
+    if behavior is not None and not isinstance(behavior, str):
+        raise ApiError(400, "`behavior` must be a string", "invalid_request_error",
+                       code="invalid_behavior", param="behavior")
+    if tags is not None and (
+        not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags)
+    ):
+        raise ApiError(400, "`tags` must be a list of strings", "invalid_request_error",
+                       code="invalid_tags", param="tags")
+    record = motion_select_stub.select_motion(
+        character_id,
+        emotion=emotion or None,
+        tags=tags or None,
+        behavior=behavior or None,
+    )
+    return jsonify({"object": "character.motion", "data": record})
 
 
 @bp.get("/v1/xijian/characters/<character_id>/motions/<motion_id>")

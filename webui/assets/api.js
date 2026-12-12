@@ -296,8 +296,8 @@ export const api = {
     request(`/v1/xijian/characters/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // 3D 舞台：模型 / 动作 / 行为触发 / 世界环境。
-  // selectCharacterMotion 对应的后端路由来自设计 §5.5；v2/webui 上还没有
-  // 合并时它回 404，舞台会退回本地 selectMotion 规则。
+  // selectCharacterMotion 对应 POST /motions/select；旧 Core 没有该路由时
+  // 返回 404，舞台会退回本地 selectMotion 规则。
   characterModels: (id) =>
     request(`/v1/xijian/characters/${encodeURIComponent(id)}/models`),
   characterMotions: (id) =>

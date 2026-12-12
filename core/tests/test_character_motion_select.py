@@ -110,3 +110,52 @@ def test_select_motion_for_behavior_entry():
     assert ms.select_motion_for_behavior(cid, unresolved)["id"] == idle["id"]
 
     assert ms.select_motion_for_behavior(cid, None) is None
+
+
+def test_select_route_returns_matching_motion(client, auth_headers):
+    cid = _character()
+    _motion(cid, name="idle", loop=True)
+    happy = _motion(cid, name="happy", trigger_tags=["emotion:happy"], priority=2)
+
+    resp = client.post(
+        f"/v1/xijian/characters/{cid}/motions/select",
+        headers=auth_headers,
+        json={"emotion": "happy"},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["data"]["id"] == happy["id"]
+
+
+def test_select_route_returns_null_without_match(client, auth_headers):
+    cid = _character()
+    _motion(cid, name="happy", trigger_tags=["emotion:happy"])
+
+    resp = client.post(
+        f"/v1/xijian/characters/{cid}/motions/select",
+        headers=auth_headers,
+        json={"emotion": "sad"},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["data"] is None
+
+
+def test_select_route_rejects_non_list_tags(client, auth_headers):
+    cid = _character()
+
+    resp = client.post(
+        f"/v1/xijian/characters/{cid}/motions/select",
+        headers=auth_headers,
+        json={"tags": "not-a-list"},
+    )
+    assert resp.status_code == 400
+    assert resp.get_json()["error"]["code"] == "invalid_tags"
+
+
+def test_select_route_rejects_unknown_character(client, auth_headers):
+    resp = client.post(
+        "/v1/xijian/characters/char_missing/motions/select",
+        headers=auth_headers,
+        json={},
+    )
+    assert resp.status_code == 404
+    assert resp.get_json()["error"]["code"] == "character_not_found"
