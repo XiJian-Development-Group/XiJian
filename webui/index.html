@@ -47,6 +47,10 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.2"/><path d="M3.8 16.5c.9-3 3.3-4.5 6.2-4.5s5.3 1.5 6.2 4.5"/></svg>
         <span>角色</span>
       </button>
+      <button class="nav-item" data-view="desktop">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="3.6" width="14.4" height="10" rx="1.6"/><path d="M7.2 16.4h5.6M10 13.6v2.8"/></svg>
+        <span>桌面</span>
+      </button>
       <button class="nav-item" data-view="settings">
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2.1M10 15.1v2.1M2.8 10h2.1M15.1 10h2.1M4.9 4.9l1.5 1.5M13.6 13.6l1.5 1.5M15.1 4.9l-1.5 1.5M6.4 13.6l-1.5 1.5"/></svg>
         <span>设置</span>
@@ -176,6 +180,16 @@
     </section>
 
     <!-- 设置 -->
+    <section class="view" id="view-desktop" hidden>
+      <header class="topbar">
+        <div class="topbar-identity"><h1 class="page-title">桌面</h1></div>
+        <div class="topbar-actions">
+          <button class="text-button" type="button" id="addPetButton">添加桌宠</button>
+          <button class="text-button" type="button" id="addWallpaperButton">添加壁纸</button>
+        </div>
+      </header>
+      <div class="page-body" id="desktopBody"></div>
+    </section>
     <section class="view" id="view-settings" hidden>
       <header class="topbar">
         <div class="topbar-identity"><h1 class="page-title">设置</h1></div>

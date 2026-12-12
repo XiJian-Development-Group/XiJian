@@ -56,12 +56,15 @@ WS 推送
 from __future__ import annotations
 
 import logging
+import os
 
 from flask import Blueprint, jsonify, request
 
+from xijian_api import agent_client
 from xijian_api.errors import ApiError
 from xijian_api.pagination import paginate
 from xijian_api.stubs import desktop_pets as pets_stub
+from xijian_api.stubs import state as stubs_state
 from xijian_api.utils.params import parse_float
 
 
@@ -90,6 +93,25 @@ def _error(exc: Exception) -> ApiError:
     return ApiError(
         400, str(exc), "invalid_request_error", code="desktop_pet_error"
     )
+
+
+def _pet_payload(record: dict) -> dict:
+    """把宠物记录翻成 Agent 需要的显示信息：角色名、一句话、WebUI 地址。"""
+    character = stubs_state.characters.get(record.get("character_id") or "") or {}
+    name = (
+        character.get("display_name")
+        or character.get("name")
+        or record.get("name")
+        or "角色"
+    )
+    persona = (character.get("persona_doc") or "").strip().splitlines()
+    text = persona[0][:60] if persona and persona[0].strip() else "在桌面上陪你"
+    payload: dict = {"name": name, "text": text, "url": request.host_url}
+    if record.get("spawn_x"):
+        payload["x"] = float(record["spawn_x"])
+    if record.get("spawn_y"):
+        payload["y"] = float(record["spawn_y"])
+    return payload
 
 
 def _pet_or_404(pet_id: str) -> dict:
@@ -179,14 +201,19 @@ def delete_pet(pet_id: str):
 
 @bp.post("/v1/xijian/desktop/pets/<pet_id>/activate")
 def activate_pet(pet_id: str):
-    _pet_or_404(pet_id)
-    return jsonify(pets_stub.set_pet_active(pet_id, True))
+    record = _pet_or_404(pet_id)
+    record = pets_stub.set_pet_active(pet_id, True)
+    # 真正画到桌面由 Agent 做；Agent 不在时仍算激活，只是报告没画出来。
+    applied = agent_client.pet_show(_pet_payload(record))
+    return jsonify({**record, "desktop": applied or {"shown": False, "reason": "agent_unavailable"}})
 
 
 @bp.post("/v1/xijian/desktop/pets/<pet_id>/deactivate")
 def deactivate_pet(pet_id: str):
     _pet_or_404(pet_id)
-    return jsonify(pets_stub.set_pet_active(pet_id, False))
+    record = pets_stub.set_pet_active(pet_id, False)
+    agent_client.pet_hide()
+    return jsonify({**record, "desktop": {"shown": False}})
 
 
 # ---------------------------------------------------------------------------
@@ -254,14 +281,35 @@ def delete_wallpaper(wallpaper_id: str):
 
 @bp.post("/v1/xijian/desktop/wallpapers/<wallpaper_id>/activate")
 def activate_wallpaper(wallpaper_id: str):
-    _wallpaper_or_404(wallpaper_id)
-    return jsonify(pets_stub.set_wallpaper_active(wallpaper_id, True))
+    record = _wallpaper_or_404(wallpaper_id)
+    image_path = (record.get("env_settings") or {}).get("image_path")
+    if not isinstance(image_path, str) or not image_path:
+        raise ApiError(
+            400,
+            "wallpaper needs env_settings.image_path",
+            "invalid_request_error",
+            code="missing_image_path",
+            param="env_settings.image_path",
+        )
+    if not os.path.isfile(image_path):
+        raise ApiError(
+            400,
+            f"image not found: {image_path}",
+            "invalid_request_error",
+            code="image_not_found",
+            param="env_settings.image_path",
+        )
+    applied = agent_client.set_wallpaper(image_path)
+    record = pets_stub.set_wallpaper_active(wallpaper_id, True)
+    return jsonify({**record, "desktop": applied or {"set": False, "reason": "agent_unavailable"}})
 
 
 @bp.post("/v1/xijian/desktop/wallpapers/<wallpaper_id>/deactivate")
 def deactivate_wallpaper(wallpaper_id: str):
     _wallpaper_or_404(wallpaper_id)
-    return jsonify(pets_stub.set_wallpaper_active(wallpaper_id, False))
+    record = pets_stub.set_wallpaper_active(wallpaper_id, False)
+    restored = agent_client.clear_wallpaper()
+    return jsonify({**record, "desktop": restored or {"restored": None}})
 
 
 # ---------------------------------------------------------------------------

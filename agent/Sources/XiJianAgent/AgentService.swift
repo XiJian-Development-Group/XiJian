@@ -49,6 +49,36 @@ struct AgentService {
         case ("POST", "/v1/agent/input/mouse"):
             return mouseEvent(request)
 
+        case ("GET", "/v1/agent/wallpaper"):
+            return .json(["path": WallpaperService.currentPath() ?? ""])
+
+        case ("POST", "/v1/agent/wallpaper"):
+            guard let path = request.json()?["path"] as? String, !path.isEmpty else {
+                return .json(["error": "path is required"], status: 400)
+            }
+            do {
+                try WallpaperService.set(path: path)
+                return .json(["set": true, "path": path])
+            } catch {
+                return .json(["error": error.localizedDescription], status: 400)
+            }
+
+        case ("DELETE", "/v1/agent/wallpaper"):
+            let restored = WallpaperService.restore()
+            return .json(["restored": restored ?? ""])
+
+        case ("GET", "/v1/agent/pet"):
+            return .json(DesktopController.shared.status())
+
+        case ("POST", "/v1/agent/pet"):
+            guard let spec = PetSpec.parse(request.json()) else {
+                return .json(["error": "name is required"], status: 400)
+            }
+            return .json(DesktopController.shared.show(spec))
+
+        case ("DELETE", "/v1/agent/pet"):
+            return .json(DesktopController.shared.hide())
+
         default:
             return .json(["error": "not_found"], status: 404)
         }

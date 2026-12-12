@@ -268,10 +268,16 @@ class TestDesktopRoutes:
             f"/v1/xijian/desktop/pets/{pet_id}/deactivate", headers=auth_headers
         ).get_json()["is_active"] is False
 
-    def test_wallpaper_activate_over_http(self, client, auth_headers, character):
+    def test_wallpaper_activate_over_http(self, client, auth_headers, character, tmp_path):
+        image = tmp_path / "wall.jpg"
+        image.write_bytes(b"fake image bytes")
         created = client.post(
             "/v1/xijian/desktop/wallpapers",
-            json={"character_id": character, "world_id": "world_modern_tokyo"},
+            json={
+                "character_id": character,
+                "world_id": "world_modern_tokyo",
+                "env_settings": {"image_path": str(image)},
+            },
             headers=auth_headers,
         )
         assert created.status_code == 201

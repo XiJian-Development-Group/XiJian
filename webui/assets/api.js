@@ -47,6 +47,22 @@ export const api = {
     update: (id, body) => request(`/v1/xijian/backends/${id}`, { method: "PATCH", body: jsonBody(body) }),
     remove: (id) => request(`/v1/xijian/backends/${id}`, { method: "DELETE" }),
   },
+  desktop: {
+    pets: {
+      list: () => request("/v1/xijian/desktop/pets"),
+      create: (body) => request("/v1/xijian/desktop/pets", { method: "POST", body: jsonBody(body) }),
+      activate: (id) => request(`/v1/xijian/desktop/pets/${encodeURIComponent(id)}/activate`, { method: "POST", body: "{}" }),
+      deactivate: (id) => request(`/v1/xijian/desktop/pets/${encodeURIComponent(id)}/deactivate`, { method: "POST", body: "{}" }),
+      remove: (id) => request(`/v1/xijian/desktop/pets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    },
+    wallpapers: {
+      list: () => request("/v1/xijian/desktop/wallpapers"),
+      create: (body) => request("/v1/xijian/desktop/wallpapers", { method: "POST", body: jsonBody(body) }),
+      activate: (id) => request(`/v1/xijian/desktop/wallpapers/${encodeURIComponent(id)}/activate`, { method: "POST", body: "{}" }),
+      deactivate: (id) => request(`/v1/xijian/desktop/wallpapers/${encodeURIComponent(id)}/deactivate`, { method: "POST", body: "{}" }),
+      remove: (id) => request(`/v1/xijian/desktop/wallpapers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    },
+  },
   aiModels: {
     list: () => request("/v1/xijian/models"),
     create: (body) => request("/v1/xijian/models", { method: "POST", body: jsonBody(body) }),

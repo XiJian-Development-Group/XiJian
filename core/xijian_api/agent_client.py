@@ -56,7 +56,7 @@ def base_url() -> str | None:
     return f"http://127.0.0.1:{port}"
 
 
-def _request(path: str, payload: dict | None = None) -> dict | None:
+def _request(path: str, payload: dict | None = None, method: str | None = None) -> dict | None:
     root = base_url()
     if root is None:
         return None
@@ -69,7 +69,10 @@ def _request(path: str, payload: dict | None = None) -> dict | None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(
-        f"{root}{path}", data=data, headers=headers, method="POST" if payload is not None else "GET"
+        f"{root}{path}",
+        data=data,
+        headers=headers,
+        method=method or ("POST" if payload is not None else "GET"),
     )
     try:
         with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:
@@ -100,4 +103,39 @@ def notify(title: str, body: str = "", subtitle: str | None = None) -> bool:
     return bool(result and result.get("queued"))
 
 
-__all__ = ["base_url", "discovery_path", "notify", "read_discovery", "status"]
+def set_wallpaper(path: str) -> dict | None:
+    """把桌面壁纸换成给定图片；失败（文件不存在、Agent 不在）返回 ``None``。"""
+    return _request("/v1/agent/wallpaper", {"path": path})
+
+
+def clear_wallpaper() -> dict | None:
+    """恢复到设置前的壁纸。"""
+    return _request("/v1/agent/wallpaper", method="DELETE")
+
+
+def pet_show(spec: dict) -> dict | None:
+    """在桌面上显示一个角色；``name`` 必填。"""
+    return _request("/v1/agent/pet", spec)
+
+
+def pet_hide() -> dict | None:
+    """收起桌面上的角色。"""
+    return _request("/v1/agent/pet", method="DELETE")
+
+
+def pet_status() -> dict | None:
+    return _request("/v1/agent/pet")
+
+
+__all__ = [
+    "base_url",
+    "clear_wallpaper",
+    "discovery_path",
+    "notify",
+    "pet_hide",
+    "pet_show",
+    "pet_status",
+    "read_discovery",
+    "set_wallpaper",
+    "status",
+]

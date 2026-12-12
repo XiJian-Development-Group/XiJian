@@ -91,6 +91,7 @@ do {
     exit(2)
 }
 
+DesktopController.shared.headless = options.headless
 let service = AgentService(token: token)
 let server = HTTPServer { request in
     service.handle(request)

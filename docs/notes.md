@@ -1869,3 +1869,16 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - 顺手修了一个真 bug：`stubs/chat.py` 的 `_resolve_dynamic_remote` 原来只按显示名匹配，并把显示名当 `model_name` 发给服务商，OpenAI 兼容后端会 404。现在 name / id / filename 三个键都认，发给服务商的是 `filename`（例如 `qwen2.5:7b`）。
 
 **验证**：新增 `core/tests/test_dynamic_model_resolution.py` 3 条（按显示名解析时 `model_name` 是 filename、按 filename 也能解析、未知模型返回 None）。设置页用 Playwright 跑完整流程：添加后端 → 添加模型 → 对话下拉出现新模型 → 编辑后端 → 删除模型 → 删除后端，控制台零报错。
+
+### 桌面宠物与壁纸（第六阶段）
+
+- 真正动手的代码放在 Agent（AppKit 只能在原生进程里跑），Core 只做状态与转发：
+  - `POST /v1/agent/pet` 显示桌宠（无边框、不抢焦点、置顶、可拖动，点一下打开 WebUI），`DELETE` 收起，`GET` 查状态。
+  - `POST /v1/agent/wallpaper` 换壁纸并记住原图，`DELETE` 还原，`GET` 读当前路径。
+  - Agent `--headless` 时不建窗口，宠物接口返回 `{"shown": false, "reason": "headless"}`，壁纸接口照常工作。
+- Core 的 `activate` / `deactivate` 不再只改数据库标记：宠物激活会带上角色显示名、人设第一行和 WebUI 地址调 Agent；壁纸激活要求 `env_settings.image_path` 指向真实文件（缺路径 400 `missing_image_path`，文件不存在 400 `image_not_found`），再交给 Agent 换。Agent 不在时接口仍 200，但 `desktop` 字段如实写 `shown/set: false, reason: agent_unavailable`。
+- WebUI 新增「桌面」页：桌宠列表（显示 / 收起 / 删除、添加时选角色）、壁纸列表（应用 / 还原 / 删除、添加时填图片路径）。Agent 在无界面模式时提示「桌宠不会显示」，不假装成功。
+
+**验证**：Core 新增 `test_desktop_agent_bridge.py` 7 条（激活带上角色名与地址、收起调 hide、Agent 不在如实报告、缺图片路径 400、文件不存在 400、激活把路径交给 Agent、还原调 clear）。Agent 新增 `PetSpecTests` 3 条，合计 10 条全过。headless Agent 实测：`/v1/agent/pet` 返回 headless、`/v1/agent/wallpaper` 读到当前壁纸路径、非法路径 400、未授权 401。桌面页 Playwright 跑通：添加桌宠 → 显示（提示无界面模式）→ 收起 → 添加壁纸 → 应用不存在图片得到 400。
+
+**没验的**：真实窗口长什么样、壁纸真的换上去（都会在你屏幕上产生可见变化，留给你点一下看）。

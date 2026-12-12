@@ -31,6 +31,8 @@ const state = {
   models: [],
   aiModels: [],
   backends: [],
+  pets: [],
+  wallpapers: [],
   currentCharacterID: null,
   conversations: [],
   activeConversationID: null,
@@ -139,7 +141,7 @@ function setView(view) {
     if (current) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
-  for (const name of ["chat", "worlds", "memory", "inbox", "packs", "characters", "settings"]) {
+  for (const name of ["chat", "worlds", "memory", "inbox", "packs", "characters", "desktop", "settings"]) {
     const section = $(`#view-${name}`);
     if (section) section.hidden = name !== view;
   }
@@ -159,6 +161,9 @@ function setView(view) {
       break;
     case "packs":
       renderPacks($("#packsBody"));
+      break;
+    case "desktop":
+      renderDesktop();
       break;
     case "settings":
       renderSettings();
@@ -386,6 +391,180 @@ const ctx = {
     renderCharacterGrid();
   },
 };
+
+async function renderDesktop() {
+  const body = $("#desktopBody");
+  body.textContent = "";
+  await loadDesktop();
+
+  body.append(groupTitle("桌宠"));
+  if (state.pets.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "prose";
+    empty.textContent = "还没有桌宠。选一个角色放到桌面，它会在屏幕角落待着，点一下打开隙间。";
+    body.append(empty);
+  }
+  for (const pet of state.pets) {
+    const character = characterByID(pet.character_id);
+    const name = character ? characterName(character) : pet.character_id;
+    const actions = pet.is_active
+      ? [smallButton("收起", () => setPetActive(pet, false))]
+      : [smallButton("显示", () => setPetActive(pet, true))];
+    actions.push(smallButton("删除", () => removePet(pet), "text-button danger-text"));
+    body.append(settingsRow(name, pet.is_active ? "在桌面上" : "未显示", actions));
+  }
+
+  body.append(groupTitle("壁纸"));
+  if (state.wallpapers.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "prose";
+    empty.textContent = "还没有壁纸。给壁纸填一张本机图片的完整路径，应用后桌面会换成它。";
+    body.append(empty);
+  }
+  for (const wallpaper of state.wallpapers) {
+    const character = characterByID(wallpaper.character_id);
+    const name = character ? characterName(character) : wallpaper.character_id;
+    const path = wallpaper.env_settings?.image_path ?? "未设置图片";
+    const actions = wallpaper.is_active
+      ? [smallButton("还原", () => setWallpaperActive(wallpaper, false))]
+      : [smallButton("应用", () => setWallpaperActive(wallpaper, true))];
+    actions.push(smallButton("删除", () => removeWallpaper(wallpaper), "text-button danger-text"));
+    body.append(settingsRow(name, path, actions));
+  }
+}
+
+async function setPetActive(pet, active) {
+  try {
+    const result = active
+      ? await api.desktop.pets.activate(pet.id)
+      : await api.desktop.pets.deactivate(pet.id);
+    const desktop = result?.desktop ?? {};
+    if (active && desktop.shown === false) {
+      toast(
+        desktop.reason === "headless"
+          ? "Agent 在无界面模式下运行，桌宠不会显示"
+          : "已激活，但 Agent 没有运行，桌面上暂时看不到",
+        "error"
+      );
+    } else {
+      toast(active ? "已放到桌面" : "已收起");
+    }
+    renderDesktop();
+  } catch (error) {
+    toast(`操作失败：${error.message}`, "error");
+  }
+}
+
+async function setWallpaperActive(wallpaper, active) {
+  try {
+    const result = active
+      ? await api.desktop.wallpapers.activate(wallpaper.id)
+      : await api.desktop.wallpapers.deactivate(wallpaper.id);
+    const desktop = result?.desktop ?? {};
+    if (active && desktop.set === false) {
+      toast(
+        desktop.reason === "headless"
+          ? "Agent 在无界面模式下运行，壁纸没有真的换"
+          : "已激活，但 Agent 没有运行，壁纸没有真的换",
+        "error"
+      );
+    } else {
+      toast(active ? "壁纸已应用" : "壁纸已还原");
+    }
+    renderDesktop();
+  } catch (error) {
+    toast(`操作失败：${error.message}`, "error");
+  }
+}
+
+async function removePet(pet) {
+  const ok = await confirmSheet({ title: "删除桌宠", message: "把它从桌面移除？", confirmLabel: "删除" });
+  if (!ok) return;
+  try {
+    await api.desktop.pets.remove(pet.id);
+    renderDesktop();
+    toast("已删除");
+  } catch (error) {
+    toast(`删除失败：${error.message}`, "error");
+  }
+}
+
+async function removeWallpaper(wallpaper) {
+  const ok = await confirmSheet({ title: "删除壁纸", message: "删除这条壁纸记录？", confirmLabel: "删除" });
+  if (!ok) return;
+  try {
+    await api.desktop.wallpapers.remove(wallpaper.id);
+    renderDesktop();
+    toast("已删除");
+  } catch (error) {
+    toast(`删除失败：${error.message}`, "error");
+  }
+}
+
+async function addPet() {
+  if (state.characters.length === 0) {
+    toast("先创建一个角色");
+    return;
+  }
+  const values = await openForm({
+    title: "添加桌宠",
+    submitLabel: "添加",
+    fields: [
+      {
+        name: "character_id",
+        label: "角色",
+        type: "select",
+        value: state.currentCharacterID ?? state.characters[0].id,
+        options: state.characters.map((item) => ({ value: item.id, label: characterName(item) })),
+      },
+    ],
+  });
+  if (!values) return;
+  try {
+    await api.desktop.pets.create({ character_id: values.character_id, is_active: false });
+    renderDesktop();
+    toast("已添加，点「显示」放到桌面");
+  } catch (error) {
+    toast(`添加失败：${error.message}`, "error");
+  }
+}
+
+async function addWallpaper() {
+  if (state.characters.length === 0) {
+    toast("先创建一个角色");
+    return;
+  }
+  const values = await openForm({
+    title: "添加壁纸",
+    submitLabel: "添加",
+    fields: [
+      {
+        name: "character_id",
+        label: "角色",
+        type: "select",
+        value: state.currentCharacterID ?? state.characters[0].id,
+        options: state.characters.map((item) => ({ value: item.id, label: characterName(item) })),
+      },
+      {
+        name: "image_path",
+        label: "图片路径",
+        placeholder: "/Users/你/Pictures/wallpaper.jpg",
+      },
+    ],
+  });
+  if (!values) return;
+  try {
+    await api.desktop.wallpapers.create({
+      character_id: values.character_id,
+      env_settings: { image_path: values.image_path },
+      is_active: false,
+    });
+    renderDesktop();
+    toast("已添加，点「应用」换壁纸");
+  } catch (error) {
+    toast(`添加失败：${error.message}`, "error");
+  }
+}
 
 function renderSettings() {
   $("#settingsURL").textContent = location.origin;
@@ -769,6 +948,15 @@ async function loadAiModels() {
   }
 }
 
+async function loadDesktop() {
+  const [pets, wallpapers] = await Promise.all([
+    api.desktop.pets.list().catch(() => ({ data: [] })),
+    api.desktop.wallpapers.list().catch(() => ({ data: [] })),
+  ]);
+  state.pets = Array.isArray(pets?.data) ? pets.data : [];
+  state.wallpapers = Array.isArray(wallpapers?.data) ? wallpapers.data : [];
+}
+
 async function loadBackends() {
   try {
     const envelope = await api.backends.list();
@@ -794,6 +982,8 @@ function setStatus(ok, text) {
 
 async function boot() {
   loadConversations();
+  $("#addPetButton").addEventListener("click", addPet);
+  $("#addWallpaperButton").addEventListener("click", addWallpaper);
 
   try {
     const ping = await api.ping();
