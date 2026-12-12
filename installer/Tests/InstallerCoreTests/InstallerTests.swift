@@ -158,4 +158,21 @@ final class InstallerTests: XCTestCase {
         XCTAssertTrue(plist.contains("/tmp/a&amp;b"))
         XCTAssertFalse(plist.contains("/tmp/a&b/"))
     }
+
+    func testInstallStagesAreOrderedAndComplete() {
+        let stages = InstallStage.allCases
+        XCTAssertEqual(stages.count, 9)
+        XCTAssertEqual(stages.first, .validate)
+        XCTAssertEqual(stages.last, .done)
+        var previous = -1.0
+        for stage in stages {
+            XCTAssertGreaterThan(stage.startFraction, previous)
+            previous = stage.startFraction
+            XCTAssertFalse(stage.title.isEmpty)
+            XCTAssertFalse(stage.shortTitle.isEmpty)
+        }
+        XCTAssertEqual(InstallStage.done.startFraction, 1.0)
+        XCTAssertEqual(InstallStage.validate.number, 1)
+        XCTAssertEqual(InstallStage.done.number, InstallStage.total)
+    }
 }

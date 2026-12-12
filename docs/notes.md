@@ -1920,3 +1920,15 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 **验证**：Core 全量 2468 passed。Playwright 实跑：9 组、49 个可编辑控件，搜索 gguf 命中 1 组 3 项，改 GGUF 线程保存后回读 4，单项恢复回 0，布尔项改开再恢复回 false，从备份恢复端口回 18500，全部恢复把 tier 从 high 改回 medium、端口回 18500，只读项显示协议版本，控制台零报错。
 
 **没验的**：没有在真机上点 GUI 安装器的窗口；恢复后需要手动 `xijian restart` 的完整链路只验了提示文案与接口返回值。
+
+### 滚动、版本号与安装器步骤条（v2.0.4）
+
+- WebUI 不能滚动的根因是 flex 子项的 `min-height: auto`：`.view` 被内容撑高，`.page-body` 的 `overflow-y: auto` 没有可滚动的高度。修法是给 `.app`、`.main`、`.view`、`.page-body` 都补 `min-height: 0`，`.view` 与 `.main` 明确 `height: 100%`，`.page-body` 加 `overscroll-behavior: contain`。
+- Agent 版本号原来在 `MenuBar.swift` 与 `AgentService.swift` 写死 `2.0.0-alpha.1`，Info.plist 也写死 2.0.0，构建脚本从不改它。现在两处都读 `Bundle.main` 的 `CFBundleShortVersionString`；`agent/build-agent.sh` 从 `Config/Config.json` 的 `Version.CoreApi` 取值，用 PlistBuddy 写进组装后的 Info.plist。`build-installer.sh` 改成每次都重建 Agent，不再只在 dist 缺失时构建。
+- 设置页的「Core 版本」读 `/v1/xijian/web/ping` 的 `version`，而它返回的是协议版本 `API_VERSION`（1.1.0）。现在 ping 返回 `version = CORE_VERSION_NORMALIZED`、`api_version = API_VERSION`，界面显示 2.0.4。
+- 安装器新增 `InstallStage` 枚举（9 步，带 title / shortTitle / startFraction），`progress` 回调从 `(Double, String)` 改为 `(Double, InstallStage)`。GUI 用自绘的 `StepBarView` 画节点、填色、当前步骤光环和短标签，窗口 760×600 且可缩放，日志区占满剩余高度。
+- 新增 installer 测试 `testInstallStagesAreOrderedAndComplete`：9 步、首尾正确、进度严格递增、编号从 1 到总数。
+
+**验证**：WebUI Playwright（端口 18991）设置页 `scrollHeight 6438 / clientHeight 708`，滚到底后最后一项 bottom 706 在视口内；角色页注入 3000px 高内容后能滚到 2412；七个页面 `.page-body` 都是 `overflow-y: auto` 且视图高度等于窗口；设置页版本显示 `v2.0.4`；控制台零报错。Agent `swift test` 10 passed，构建产物 Info.plist 为 2.0.4。Installler `swift test` 8 passed。Core 全量 2468 passed。
+
+**没验的**：安装器窗口的步骤条与日志区外观没有开窗口目视检查，只验证了编译、步骤数据与构建出的 .app 签名。

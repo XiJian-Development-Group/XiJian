@@ -44,9 +44,8 @@ cp -R "${ROOT}/webui" "${PAYLOAD}/core/webui"
 printf '%s\n' "${VERSION}" > "${PAYLOAD}/core/VERSION"
 
 echo "==> Agent"
-if [[ ! -d "${ROOT}/agent/dist/隙间 Agent.app" ]]; then
-    ( cd "${ROOT}/agent" && ./build-agent.sh )
-fi
+# 每次都重建：dist 里可能还留着上一版，带着旧版本号进安装包。
+( cd "${ROOT}/agent" && ./build-agent.sh )
 cp -R "${ROOT}/agent/dist/隙间 Agent.app" "${PAYLOAD}/agent/"
 
 echo "==> 编译安装器与快捷入口（release）"

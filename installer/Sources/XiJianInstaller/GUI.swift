@@ -7,8 +7,9 @@ import InstallerCore
 final class InstallerWindowController: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var statusLabel: NSTextField!
+    private var stepLabel: NSTextField!
     private var logView: NSTextView!
-    private var spinner: NSProgressIndicator!
+    private var stepBar: StepBarView!
     private var installButton: NSButton!
     private var uninstallButton: NSButton!
     private var openButton: NSButton!
@@ -68,8 +69,8 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
 
     private func buildWindow() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 460),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
@@ -83,6 +84,16 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(statusLabel)
 
+        stepLabel = NSTextField(labelWithString: "")
+        stepLabel.font = .systemFont(ofSize: 11.5)
+        stepLabel.textColor = .secondaryLabelColor
+        stepLabel.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stepLabel)
+
+        stepBar = StepBarView()
+        stepBar.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stepBar)
+
         installButton = NSButton(title: "安装 / 更新", target: self, action: #selector(installTapped))
         uninstallButton = NSButton(title: "卸载", target: self, action: #selector(uninstallTapped))
         openButton = NSButton(title: "打开隙间", target: self, action: #selector(openTapped))
@@ -90,16 +101,6 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
             button!.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(button!)
         }
-
-        spinner = NSProgressIndicator()
-        spinner.style = .bar
-        spinner.isIndeterminate = false
-        spinner.minValue = 0
-        spinner.maxValue = 1
-        spinner.doubleValue = 0
-        spinner.isHidden = true
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(spinner)
 
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -113,7 +114,7 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         logView.textContainerInset = NSSize(width: 6, height: 6)
         scroll.documentView = logView
 
-        let buttons = NSStackView(views: [installButton, uninstallButton, openButton, spinner])
+        let buttons = NSStackView(views: [installButton, uninstallButton, openButton])
         buttons.orientation = .horizontal
         buttons.spacing = 10
         buttons.translatesAutoresizingMaskIntoConstraints = false
@@ -124,7 +125,16 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
             statusLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
             statusLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
 
-            buttons.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 12),
+            stepBar.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 10),
+            stepBar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            stepBar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            stepBar.heightAnchor.constraint(equalToConstant: 52),
+
+            stepLabel.topAnchor.constraint(equalTo: stepBar.bottomAnchor, constant: 2),
+            stepLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            stepLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+
+            buttons.topAnchor.constraint(equalTo: stepLabel.bottomAnchor, constant: 10),
             buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
 
             scroll.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 12),
@@ -158,14 +168,19 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         installButton.isEnabled = !busy
         uninstallButton.isEnabled = !busy
         openButton.isEnabled = !busy
-        spinner.isHidden = !busy
-        if busy { spinner.doubleValue = 0 }
+        if busy {
+            stepBar.progress = 0
+            stepBar.currentStage = nil
+            stepLabel.stringValue = ""
+        }
     }
 
-    private func reportProgress(_ value: Double, _ step: String) {
+    private func reportProgress(_ value: Double, _ stage: InstallStage) {
         DispatchQueue.main.async {
-            self.spinner.doubleValue = value
-            self.statusLabel.stringValue = "\(step) · \(Int(value * 100))%"
+            self.stepBar.progress = value
+            self.stepBar.currentStage = stage
+            self.statusLabel.stringValue = stage == .done ? "安装完成" : "正在安装"
+            self.stepLabel.stringValue = "第 \(stage.number)/\(InstallStage.total) 步 · \(stage.title) · \(Int(value * 100))%"
         }
     }
 
@@ -202,6 +217,7 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         setBusy(true)
+        stepLabel.stringValue = "正在卸载"
         appendLog("—— 开始卸载 ——")
         let installer = Installer(paths: paths, payload: payload, useLaunchctl: true, log: { [weak self] in self?.appendLog($0) })
         DispatchQueue.global(qos: .userInitiated).async {
@@ -228,5 +244,80 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
             return
         }
         NSWorkspace.shared.open(url)
+    }
+}
+
+
+/// 以步骤为节点的进度条：每个节点对应 InstallStage，填色表示已经走过。
+final class StepBarView: NSView {
+    var progress: Double = 0 { didSet { needsDisplay = true } }
+    var currentStage: InstallStage? { didSet { needsDisplay = true } }
+
+    private let nodeRadius: CGFloat = 7
+
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 52) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let left = nodeRadius + 14
+        let right = bounds.width - nodeRadius - 14
+        let width = max(1, right - left)
+        let trackY = nodeRadius + 8
+
+        NSColor.separatorColor.withAlphaComponent(0.6).setFill()
+        NSBezierPath(
+            roundedRect: NSRect(x: left, y: trackY - 3, width: width, height: 6),
+            xRadius: 3, yRadius: 3
+        ).fill()
+
+        let filled = width * max(0, min(1, progress))
+        if filled > 0 {
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(
+                roundedRect: NSRect(x: left, y: trackY - 3, width: filled, height: 6),
+                xRadius: 3, yRadius: 3
+            ).fill()
+        }
+
+        for stage in InstallStage.allCases {
+            let x = left + width * stage.startFraction
+            let done = progress + 0.0001 >= stage.startFraction
+            let current = currentStage == stage
+            let rect = NSRect(
+                x: x - nodeRadius, y: trackY - nodeRadius,
+                width: nodeRadius * 2, height: nodeRadius * 2
+            )
+            let circle = NSBezierPath(ovalIn: rect)
+            if done {
+                NSColor.controlAccentColor.setFill()
+            } else {
+                NSColor.windowBackgroundColor.setFill()
+            }
+            circle.fill()
+            if !done {
+                NSColor.separatorColor.setStroke()
+                circle.lineWidth = 1.5
+                circle.stroke()
+            }
+            if current {
+                NSColor.controlAccentColor.withAlphaComponent(0.28).setStroke()
+                let ring = NSBezierPath(ovalIn: rect.insetBy(dx: -4, dy: -4))
+                ring.lineWidth = 2
+                ring.stroke()
+            }
+
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 9.5, weight: current ? .semibold : .regular),
+                .foregroundColor: done ? NSColor.labelColor : NSColor.secondaryLabelColor,
+            ]
+            let text = stage.shortTitle as NSString
+            let size = text.size(withAttributes: attributes)
+            var textX = x - size.width / 2
+            textX = min(max(2, textX), bounds.width - size.width - 2)
+            text.draw(
+                at: NSPoint(x: textX, y: trackY + nodeRadius + 7),
+                withAttributes: attributes
+            )
+        }
     }
 }

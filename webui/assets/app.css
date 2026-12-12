@@ -92,6 +92,7 @@ svg {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: 100%;
+  min-height: 0;
 }
 
 .sidebar {
@@ -239,13 +240,15 @@ svg {
 
 /* 主区 */
 
-.main { position: relative; min-width: 0; display: flex; }
+.main { position: relative; min-width: 0; min-height: 0; height: 100%; display: flex; }
 
 .view {
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
+  height: 100%;
+  min-height: 0;
 }
 .view[hidden] { display: none; }
 
@@ -543,7 +546,9 @@ textarea:focus-visible,
 
 .page-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 22px 32px;
   max-width: 1040px;
   width: 100%;

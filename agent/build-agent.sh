@@ -37,6 +37,18 @@ mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
 cp "${BIN}" "${APP}/Contents/MacOS/XiJianAgent"
 cp "${HERE}/Info.plist" "${APP}/Contents/Info.plist"
 
+# 版本号只认 Config/Config.json，避免 Info.plist 与构建版本各写各的。
+VERSION="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["Version"]["CoreApi"].lstrip("v"))' "${HERE}/../Config/Config.json")"
+if [[ -z "${VERSION}" ]]; then
+    echo "ERROR: 无法从 Config/Config.json 读取 Version.CoreApi" >&2
+    exit 1
+fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "${APP}/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string ${VERSION}" "${APP}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" "${APP}/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${VERSION}" "${APP}/Contents/Info.plist"
+echo "==> 版本 ${VERSION}"
+
 if [[ "${SKIP_SIGN}" -eq 1 ]]; then
     echo "==> 跳过签名"
     echo "产物：${APP}"

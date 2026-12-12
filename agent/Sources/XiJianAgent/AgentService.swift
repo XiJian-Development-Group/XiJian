@@ -6,7 +6,9 @@ import UserNotifications
 /// Agent 的 HTTP 路由。只做原生能力，不承载业务。
 struct AgentService {
     let token: String
-    let version = "2.0.0-alpha.1"
+    var version: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+    }
 
     func handle(_ request: HTTPRequest) -> HTTPResponse {
         if request.path == "/healthz", request.method == "GET" {

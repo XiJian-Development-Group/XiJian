@@ -38,6 +38,7 @@ from pathlib import Path
 
 from flask import Blueprint, Flask, Response, jsonify, make_response, request, send_from_directory
 
+from xijian_api._version import CORE_VERSION_NORMALIZED
 from xijian_api.config import API_VERSION
 from xijian_api.utils.log import get_logger
 
@@ -322,7 +323,9 @@ def ping() -> Response:
     return jsonify(
         {
             "ok": True,
-            "version": API_VERSION,
+            # 界面显示构建版本；协议版本单独给，避免把 1.1.0 当成程序版本。
+            "version": CORE_VERSION_NORMALIZED,
+            "api_version": API_VERSION,
             "port": request.environ.get("SERVER_PORT"),
             "loopback": is_loopback(request.remote_addr),
         }

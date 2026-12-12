@@ -16,6 +16,66 @@ public enum InstallerError: LocalizedError {
     }
 }
 
+/// 安装步骤。界面用它画分段节点，CLI 日志用 title。
+public enum InstallStage: Int, CaseIterable, Sendable {
+    case validate
+    case stop
+    case backup
+    case copyCore
+    case apps
+    case shim
+    case launchd
+    case start
+    case done
+
+    public var title: String {
+        switch self {
+        case .validate: return "校验安装包"
+        case .stop: return "停止旧版本"
+        case .backup: return "备份旧版本"
+        case .copyCore: return "复制 Core"
+        case .apps: return "安装 Agent 与快捷入口"
+        case .shim: return "写入命令行入口"
+        case .launchd: return "写入 launchd 配置"
+        case .start: return "启动 Core 与 Agent"
+        case .done: return "完成"
+        }
+    }
+
+    /// 进度条节点下方的短标签。
+    public var shortTitle: String {
+        switch self {
+        case .validate: return "校验"
+        case .stop: return "停止"
+        case .backup: return "备份"
+        case .copyCore: return "复制"
+        case .apps: return "应用"
+        case .shim: return "命令"
+        case .launchd: return "自启"
+        case .start: return "启动"
+        case .done: return "完成"
+        }
+    }
+
+    /// 这一步在整条进度上的起点。
+    public var startFraction: Double {
+        switch self {
+        case .validate: return 0.0
+        case .stop: return 0.04
+        case .backup: return 0.10
+        case .copyCore: return 0.20
+        case .apps: return 0.62
+        case .shim: return 0.72
+        case .launchd: return 0.78
+        case .start: return 0.84
+        case .done: return 1.0
+        }
+    }
+
+    public var number: Int { rawValue + 1 }
+    public static var total: Int { allCases.count }
+}
+
 public struct InstallStatus {
     public var installed: Bool
     public var coreRunning: Bool
@@ -32,14 +92,14 @@ public final class Installer {
     public let useLaunchctl: Bool
     public var log: (String) -> Void
     /// (进度 0…1, 当前步骤)
-    public var progress: (Double, String) -> Void
+    public var progress: (Double, InstallStage) -> Void
 
     public init(
         paths: InstallPaths,
         payload: URL,
         useLaunchctl: Bool = true,
         log: @escaping (String) -> Void = { _ in },
-        progress: @escaping (Double, String) -> Void = { _, _ in }
+        progress: @escaping (Double, InstallStage) -> Void = { _, _ in }
     ) {
         self.paths = paths
         self.payload = payload
@@ -89,12 +149,12 @@ public final class Installer {
 
     public func install() throws {
         let fileManager = FileManager.default
-        progress(0.0, "校验安装包")
+        progress(InstallStage.validate.startFraction, .validate)
         log("校验安装包")
         try validatePayload()
 
         let hadPreviousInstall = fileManager.fileExists(atPath: paths.coreBinary.path)
-        progress(0.04, "停止正在运行的旧版本")
+        progress(InstallStage.stop.startFraction, .stop)
         log("停止正在运行的旧版本")
         try stopServices()
 
@@ -102,21 +162,21 @@ public final class Installer {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
 
-        progress(0.10, "备份旧版本")
+        progress(InstallStage.backup.startFraction, .backup)
         let backup = try backupProgramFiles()
         log(backup.map { "旧版本已备份到 \($0.path)" } ?? "没有旧版本需要备份")
 
         do {
-            progress(0.20, "复制 Core")
+            progress(InstallStage.copyCore.startFraction, .copyCore)
             log("复制 Core（约 \(payloadSizeMB()) MB）")
             try copyProgramFiles()
-            progress(0.62, "安装 Agent 与快捷入口")
+            progress(InstallStage.apps.startFraction, .apps)
             log("安装 Agent 与快捷入口")
             try copyApps()
             removeLegacyAgent()
-            progress(0.72, "写入命令行入口")
+            progress(InstallStage.shim.startFraction, .shim)
             try writeShim()
-            progress(0.78, "写入 launchd 配置")
+            progress(InstallStage.launchd.startFraction, .launchd)
             try writePlists()
         } catch {
             log("写入失败，回滚到旧版本")
@@ -125,7 +185,7 @@ public final class Installer {
         }
 
         if useLaunchctl {
-            progress(0.84, "启动 Core 与 Agent")
+            progress(InstallStage.start.startFraction, .start)
             log("向 launchd 注册并启动")
             let coreStarted = Launchd.bootstrap(plist: paths.corePlist, useLaunchctl: true)
             let agentStarted = Launchd.bootstrap(plist: paths.agentPlist, useLaunchctl: true)
@@ -134,7 +194,7 @@ public final class Installer {
             try waitForCore()
         }
 
-        progress(1.0, "完成")
+        progress(InstallStage.done.startFraction, .done)
         log("安装完成")
     }
 

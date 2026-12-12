@@ -116,7 +116,10 @@ final class MenuBarController: NSObject {
 }
 
 enum Paths {
-    static let agentVersion = "2.0.0-alpha.1"
+    /// 版本来自构建时写入的 Info.plist，不在代码里写死。
+    static var agentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+    }
 
     static var supportDirectory: URL {
         // 与 Core 一致：设置 XIJIAN_DATA_DIR 时跟随，便于测试隔离。
