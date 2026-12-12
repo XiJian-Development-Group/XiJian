@@ -366,37 +366,46 @@ def _get_index(character_id: str | None) -> vector_index_mod.VectorIndex | None:
     取该角色可用的索引；没有、加载中、待重建或签名不符时返回 ``None``，
     调用方继续走全量路径。首次访问会懒加载快照，快照缺失/不一致则起一个
     daemon 线程重建，当前这次请求不等它。
+
+    热路径（索引已就绪）只比对嵌入签名，不再扫描 ``state.memory`` ——
+    召回本身不该为了「确认索引还在」多付一次全量遍历。
     """
     if not character_id or not vector_index_mod.index_enabled():
         return None
+    tag, reported = _embedding_signature()
+    with _INDEX_REGISTRY_LOCK:
+        index = _INDEXES.get(character_id)
+    if index is not None:
+        dimensions = reported or index.dimensions
+        if index.model != tag or (
+            index.dimensions and dimensions and index.dimensions != dimensions
+        ):
+            # 运行期换了嵌入后端：旧向量作废，后台重算 + 重建。
+            index.mark_rebuild_needed("embedding_signature_changed")
+            _spawn_index_rebuild(character_id, index, reembed=True)
+            return None
+        if index.is_ready():
+            return index
+        return None
+
     tag, dimensions, entries = _resolve_index_shape(character_id)
     if dimensions <= 0:
         return None
     with _INDEX_REGISTRY_LOCK:
-        index = _INDEXES.get(character_id)
-        if index is not None:
-            signature_changed = index.model != tag or (
-                index.dimensions and index.dimensions != dimensions
-            )
-            if signature_changed:
-                # 运行期换了嵌入后端：旧向量作废，后台重算 + 重建。
-                index.mark_rebuild_needed("embedding_signature_changed")
-                _spawn_index_rebuild(character_id, index, reembed=True)
-                return None
-            if index.is_ready():
-                return index
-            return None
-
+        # 首次访问可能被并发召回抢跑，注册表里已经有同一个角色的索引。
+        existing = _INDEXES.get(character_id)
+        if existing is not None:
+            return existing if existing.is_ready() else None
         index = vector_index_mod.VectorIndex(character_id, dimensions, tag)
         _INDEXES[character_id] = index
-        if not index.load():
-            index.mark_rebuild_needed("missing_snapshot")
-            _spawn_index_rebuild(character_id, index, reembed=False)
-            return None
-        if index.needs_rebuild(tag, dimensions, len(entries)):
-            _spawn_index_rebuild(character_id, index, reembed=False)
-            return None
-        return index
+    if not index.load():
+        index.mark_rebuild_needed("missing_snapshot")
+        _spawn_index_rebuild(character_id, index, reembed=False)
+        return None
+    if index.needs_rebuild(tag, dimensions, len(entries)):
+        _spawn_index_rebuild(character_id, index, reembed=False)
+        return None
+    return index
 
 
 def _spawn_index_rebuild(
