@@ -1985,6 +1985,6 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 
 - 真实 `.vrma` 骨骼驱动没有验证：仓库里没有带骨骼的 `.vrma` 素材，舞台只跑了程序化动作与动作库预览，`loadClip()` 的 VRMA 分支没有被真实文件走过。
 - 真实 TTS 口型没有验证：`lip-sync.js` 的纯函数（RMS、频谱重心、元音权重）在 node 里有测试，`AnalyserNode` 接真实语音那一段只在浏览器里跑，没有对着真实 TTS 输出逐帧核对。
-- WS 环境实时推送没有实现：天气与时间变化不广播，前端靠重新读取拿新状态，只有会话与消息类事件走实时通道。
+- WS 环境实时推送未做端到端验证：后端在环境值变化时广播 `world.environment.changed`，前端舞台有对应处理与 1 秒过渡，但真实浏览器 + 定时器 + WebSocket 的整条链路没有逐帧核对。
 - 窄屏点击没有逐项验证：WebUI 测试是 node 层（无真实 DOM），布局与指针交互不在覆盖范围。
 - `hnswlib` 未安装时走 numpy 暴力回退，numpy 也缺时是纯 Python；缺 hnswlib 时性能用例跳过，这两条回退路径的耗时没有基线数字。
