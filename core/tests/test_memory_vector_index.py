@@ -337,6 +337,28 @@ def test_keyword_hit_survives_index_pruning(embedder):
     assert hits[0]["entry"]["id"] == keyword_entry["id"]
 
 
+def test_first_recall_loads_matching_snapshot(embedder):
+    """重启后首次召回直接加载条目数匹配的快照，不触发重建。"""
+    character_id = "char_load"
+    _make_entries(embedder, character_id, 5)
+    built = memory_stub.build_index_now(character_id)
+    assert built["built"] is True and built["entry_count"] == 5
+
+    # 模拟进程重启：只清进程内注册表，快照文件保留在临时目录里。
+    memory_stub.reset_for_testing()
+    assert memory_stub.index_status(character_id) is None
+
+    hits = memory_stub.recall_search(
+        character_id=character_id, query="查询", top_k=3, bump_access=False
+    )
+    assert hits
+    assert memory_stub.last_recall_stats()["indexed"] == 1
+    status = memory_stub.index_status(character_id) or {}
+    assert status["state"] == "ready"
+    assert status["rebuild_needed"] is False
+    assert status["entry_count"] == 5
+
+
 def test_index_path_respects_deleted_and_archived(embedder):
     """索引里残留的已删除 / 已归档 id 不会出现在召回结果里。"""
     character_id = "char_hidden"
