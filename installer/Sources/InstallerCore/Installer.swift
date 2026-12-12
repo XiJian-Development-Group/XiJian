@@ -252,7 +252,12 @@ public final class Installer {
 
     func copyProgramFiles() throws {
         let fileManager = FileManager.default
-        for name in paths.programNames {
+        let names = paths.programNames
+        for (index, name) in names.enumerated() {
+            // 复制是大头，按文件把 0.20→0.62 这一段填满，日志也逐个写。
+            let fraction = 0.20 + 0.42 * Double(index) / Double(max(1, names.count))
+            progress(fraction, .copyCore)
+            log("复制 \(name)")
             let source = payload.appendingPathComponent("core/\(name)")
             let destination = paths.core.appendingPathComponent(name)
             try? fileManager.removeItem(at: destination)
@@ -273,7 +278,10 @@ public final class Installer {
             ("agent/隙间 Agent.app", paths.agentApp),
             ("launcher/隙间.app", paths.launcherApp),
         ]
-        for (source, destination) in pairs {
+        for (index, pair) in pairs.enumerated() {
+            let (source, destination) = pair
+            progress(0.62 + 0.10 * Double(index) / Double(max(1, pairs.count)), .apps)
+            log("安装 \(destination.lastPathComponent)")
             try? fileManager.removeItem(at: destination)
             if Shell.ditto(payload.appendingPathComponent(source), destination) { continue }
             do {
@@ -311,6 +319,7 @@ public final class Installer {
             if elapsed != lastLogged {
                 lastLogged = elapsed
                 log("等待 Core 启动… \(elapsed) 秒")
+                progress(0.84 + min(0.15, 0.15 * Double(elapsed) / timeout), .start)
             }
             Thread.sleep(forTimeInterval: 0.5)
         }

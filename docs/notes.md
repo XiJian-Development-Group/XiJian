@@ -1932,3 +1932,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 **验证**：WebUI Playwright（端口 18991）设置页 `scrollHeight 6438 / clientHeight 708`，滚到底后最后一项 bottom 706 在视口内；角色页注入 3000px 高内容后能滚到 2412；七个页面 `.page-body` 都是 `overflow-y: auto` 且视图高度等于窗口；设置页版本显示 `v2.0.4`；控制台零报错。Agent `swift test` 10 passed，构建产物 Info.plist 为 2.0.4。Installler `swift test` 8 passed。Core 全量 2468 passed。
 
 **没验的**：安装器窗口的步骤条与日志区外观没有开窗口目视检查，只验证了编译、步骤数据与构建出的 .app 签名。
+
+### 安装进度细化（v2.0.5）
+
+- `copyProgramFiles()` 按 `programNames` 逐个更新进度（0.20→0.62 区间）并写日志「复制 <名字>」；`copyApps()` 按目标更新 0.62→0.72 区间。
+- `waitForCore()` 每秒把 0.84→0.99 的进度按已等待时间推进，日志仍是每秒一条。
