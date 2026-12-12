@@ -147,6 +147,19 @@ XiJian Core **没有任何必须设置的环境变量**——所有配置都有�
 | `XIJIAN_OVERLOAD_MONITOR` | `true` | 过载防护监控开关（Windows 建议 `false`） |
 | `XIJIAN_DATA_DIR` | `~/Library/Application Support/XiJian/Core` | 存储根整体覆盖（优先于 config.toml `[storage] base_dir`，测试与高级用户用它整体搬迁数据） |
 | `XIJIAN_DB_PATH` | `$(XIJIAN_DATA_DIR)/xijian.db` | SQLite 数据库路径（优先级高于 `XIJIAN_DATA_DIR` 推导的默认位置） |
+| `XIJIAN_WORLD_CLOCK` | 未设置时开启（测试置 `0`） | 世界时钟线程开关：按世界的 `time_scale` 推进 `time_of_day`（设计 §4.4）；`0` 关闭线程 |
+| `XIJIAN_WORLD_CLOCK_SECONDS` | `60` | 世界时钟 tick 间隔（秒） |
+| `XIJIAN_ENV_SIM` | 未设置时开启（测试置 `0`） | 环境模拟器开关：按世界分钟漂移天气与季节（设计 §4.4）；`0` 关闭线程 |
+| `XIJIAN_ENV_SIM_SECONDS` | `60` | 环境模拟器 tick 间隔（秒） |
+| `XIJIAN_NPC_THINK` | 未设置时开启（测试置 `0`） | NPC 思考器开关：每世界每 tick 最多 3 个 NPC 串行调模型（设计 §4.5）；`0` 只做调度不思考 |
+| `XIJIAN_NPC_THINK_SECONDS` | `60` | 同一世界两轮思考之间的间隔（秒，下限 1） |
+| `XIJIAN_ECONOMY_TICK` | 未设置时开启（测试置 `0`） | 经济总系统 tick 开关：按滚动十分钟交易窗口更新每个世界的通胀与流动性（设计 §4.9）；`0` 关闭线程 |
+| `XIJIAN_ECONOMY_TICK_SECONDS` | `600` | 经济 tick 间隔（秒，下限 60） |
+| `XIJIAN_MEMORY_WRITER` | 未设置时开启（测试置 `0`） | 记忆写入异步化开关：`0` 时 `enqueue()` 直接同步落盘（设计 §3.7） |
+| `XIJIAN_MEMORY_CONSOLIDATE` | 未设置时开启（测试置 `0`） | 记忆自动整合检查开关（设计 §3.8） |
+| `XIJIAN_MEMORY_CONSOLIDATE_SECONDS` | `86400` | 每个角色的整合检查间隔（秒） |
+
+v2 的后台线程（世界时钟、环境模拟、NPC 思考、经济 tick）与记忆写入默认开启，`core/tests/conftest.py` 在测试期间把它们全部置 `0`。生产部署是否开启由部署者按机器负载决定：关掉任一开关只停对应线程，其余功能不受影响。
 
 ### 4.3 命令行参数（最高优先级）
 

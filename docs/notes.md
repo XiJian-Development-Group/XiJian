@@ -1953,3 +1953,38 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 **验证**：Core 新增 `test_xijian_core_ops.py` 8 条（预置目录、OpenCode 请求头、重启 409/403/202/失败回读、info 接口）；WebUI Playwright 实跑：首次打开出现引导、预置 59 项、自动填 Base URL、跳过后再刷不弹、设置七个分类、Core 九组切换只显示当前组、后端表单 59 个提供商、重启按钮在开发态给出正确提示、图标与 manifest 全部 200、帮助目录 13 条且无悬空锚点。
 
 **没验的**：英文译文表由子代理生成，我只做了结构与键数检查，没有逐条核对措辞；安装器窗口与 Agent 图标这次没动。
+
+## 2026-12-12 · v2 四子系统落地：角色、记忆、世界模拟、WebUI 与 3D 舞台
+
+### 落地范围
+
+- 角色：主记录补齐世界与外观字段（`description` / `language_style` / `assigned_world` 等），创建与更新走同一张白名单；`assigned_world` 指向不存在的世界回 400 `world_not_found`；世界重置时联动角色（设计 §5.3、§5.9）。
+- 形象域与声音域：模型、动作、表情、声音资源补字段与校验，集合与单条路由齐全，另有 `POST /v1/xijian/characters/<id>/motions/select` 选择当前动作（设计 §5.5、§5.6）。
+- 对话风格参考：风格档案 CRUD、review 门禁（已 review 样例不足时拒绝启用）与三档 few-shot 注入；注入档位按剩余上下文预算挑（设计 §5.4）。
+- 记忆：软删除生效，读取路径统一过滤 `deleted_at`，保留 7 天可恢复后由清理作业移除；`visibility` 三档（`private` / `shared` / `user`）落在记录字段上，召回默认过滤 `private`（设计 §3.4）。
+- 记忆索引与引用：进程内向量索引只做粗召回，命中条目仍走原打分公式；本轮实际引用的记忆写进 `memory_citations`（设计 §3.5、§3.6）。
+- 记忆写入：`XIJIAN_MEMORY_WRITER` 默认开，`enqueue()` 返回 `job_id` 不阻塞调用方；队列上限 1000、同键去重、队列满丢重要性最低的作业；整合检查按角色间隔（默认 86400 秒）。工具、召回、普通三条对话管线共用同一份上下文预算切分（设计 §3.7、§3.8、§3.9）。
+- 会话上云：会话记录由 Core 持久化，WebUI 从纯前端状态迁到服务端会话（设计 §2.5）。
+- 世界：世界时钟按世界的 `time_scale` 推进 `time_of_day`，环境模拟器按世界分钟漂移天气与季节，两者共用环境记录的读改写锁（设计 §4.4）。
+- NPC 思考器：每世界每轮最多 3 个 NPC，串行调模型，单次 8 秒硬超时；模型报错、超时、非 JSON 一律降级为确定性静态动作（设计 §4.5）。
+- 事件：触发的事件按主角色写一条 `visibility="user"` 记忆，事件链与场景生成排队（设计 §4.6）。
+- 导演：输入扩展为世界描述、季节与天数、通胀与流动性、最近已触发事件、POI 与 NPC persona 摘要；决策落 `world_audit_log`（action=`director`）（设计 §4.7）。
+- 经济：全局 tick 按滚动十分钟交易窗口更新每个世界的通胀与流动性，季节价格因子参与定价（设计 §4.9）。
+- WebUI：前端拆成 `assets/core` 与 `assets/views`，角色详情六标签、世界详情五标签、记忆管理页；仍是静态文件由 Core 托管（设计 §2.6、§2.7）。
+- 3D 舞台：three.js 与 three-vrm 以 vendor module 形式引入，VRM 加载、表情映射、动作库与预览、口型（AnalyserNode 驱动五个元音权重）（设计 §2.4）。
+
+### 关键决定与理由
+
+- `visibility` 用字段，不建新桶：记忆条目本来就按 `character_id` 分桶，可见性是同一条记录上的属性；单独建桶会让召回、软删除、整合三条路径都要跨桶合并，且旧数据没有迁移收益。缺字段的旧记录按 `shared` 处理。
+- NPC 思考串行、每世界每 tick 最多 3 个：模型后端是单实例，并发调用互相挤占，还会把 tick 线程拖长。3 个上限让一轮思考压在一次 tick 内完成；`high_active` 每次都参与，`low_active` 每次一半、两轮覆盖全员，`npc_thinker` 内部另有一个 1 线程池只为包住 8 秒超时，不产生并发模型调用。
+- 向量索引只做粗召回、排序仍走原公式：索引可能缺失、损坏或重建中，`search()` 返回 `None` 时调用方直接走旧路径；精排保留原有打分（关键词、重要度、衰减），换索引不改变排序语义，也不影响没有向量的条目。
+- 记忆写入异步化，测试默认同步：`XIJIAN_MEMORY_WRITER` 默认开，`core/tests/conftest.py` 在测试期间置 0，`enqueue()` 直接同步落盘。断言不用等 daemon 线程，也不会在用例之间留下跨轮次的队列状态。
+- WebUI 保持无构建步骤，three.js 走 vendor：Core 直接托管静态文件，没有 npm、打包或 source map 一环；three.js / three-vrm / GLTFLoader 以 module 文件放 `webui/assets/vendor`，版本记在 `webui/assets/vendor/VERSIONS.md`。改前端不需要装工具链，跑 `node --test webui/tests` 即可。
+
+### 已知未验证与边界
+
+- 真实 `.vrma` 骨骼驱动没有验证：仓库里没有带骨骼的 `.vrma` 素材，舞台只跑了程序化动作与动作库预览，`loadClip()` 的 VRMA 分支没有被真实文件走过。
+- 真实 TTS 口型没有验证：`lip-sync.js` 的纯函数（RMS、频谱重心、元音权重）在 node 里有测试，`AnalyserNode` 接真实语音那一段只在浏览器里跑，没有对着真实 TTS 输出逐帧核对。
+- WS 环境实时推送没有实现：天气与时间变化不广播，前端靠重新读取拿新状态，只有会话与消息类事件走实时通道。
+- 窄屏点击没有逐项验证：WebUI 测试是 node 层（无真实 DOM），布局与指针交互不在覆盖范围。
+- `hnswlib` 未安装时走 numpy 暴力回退，numpy 也缺时是纯 Python；缺 hnswlib 时性能用例跳过，这两条回退路径的耗时没有基线数字。

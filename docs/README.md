@@ -15,6 +15,8 @@ XiJian 全部文档集中在本目录。按用途分三类：
 | 文档 | 内容 |
 |------|------|
 | [Dev. Function List功能清单v2.md](Dev.%20Function%20List%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95v2.md) | 功能清单（产品唯一权威来源：单一事实来源（SSOT），含版本表） |
+| [design_v2.md](design_v2.md) | v2 架构设计：记忆、世界模拟、角色系统、WebUI 与 3D 舞台的目标形状、字段与验收 |
+| [guide.md](guide.md) | v2 架构落地指南：阶段划分、代码约定、已知坑、每阶段的验证命令 |
 | [api.md](api.md) | 本地 API 协议规范（人读版；机器可读版为 openapi.yaml） |
 | [BuildGuide.md](BuildGuide.md) | Core 构建与打包指南（PyInstaller） |
 | [CoreStartupGuide.md](CoreStartupGuide.md) | Core 启动指南（安装 / 配置 / 启动 / 运维） |
