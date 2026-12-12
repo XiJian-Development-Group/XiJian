@@ -240,7 +240,7 @@ test("记忆：多条渲染，路由里的 character 变成筛选条件", async 
   await memory.render(body, ctx);
   restore.restore();
 
-  assert.equal(body.querySelectorAll(".list-row").length, 2);
+  assert.equal(body.querySelectorAll(".memory-list .list-row").length, 2);
   assert.match(calls[0], /character_id=c1/);
   assert.equal(document.querySelector("#memoryCharacterFilter").value, "c1");
 });

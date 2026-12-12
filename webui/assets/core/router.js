@@ -4,9 +4,9 @@
 //
 //   #/chat
 //   #/characters
-//   #/characters/<id>/<tab>      tab ∈ persona / assets / memory / state
+//   #/characters/<id>/<tab>      tab ∈ persona / speech / assets / voice / memory / state
 //   #/worlds
-//   #/worlds/<id>/<tab>          tab ∈ overview / npcs / events
+//   #/worlds/<id>/<tab>          tab ∈ overview / pois / npcs / events / plot
 //   #/memory?character=<id>
 //   #/inbox  #/packs  #/desktop
 //   #/settings/<category>
@@ -27,10 +27,14 @@ export const VIEWS = [
   "settings",
 ];
 
-/** 带子页的视图与它们的 tab 顺序（第一个是默认 tab）。 */
+/**
+ * 带子页的视图与它们的 tab 顺序（第一个是默认 tab）。
+ * characters 由 views/character-detail.js 消费，worlds 由 views/world-detail.js 消费，
+ * memory 的路由查询（#/memory?character=）由 views/memory.js 读取。
+ */
 export const TABS = {
-  characters: ["persona", "assets", "memory", "state"],
-  worlds: ["overview", "npcs", "events"],
+  characters: ["persona", "speech", "assets", "voice", "memory", "state"],
+  worlds: ["overview", "pois", "npcs", "events", "plot"],
   settings: ["connection", "backends", "models", "core", "appearance", "data", "help"],
 };
 

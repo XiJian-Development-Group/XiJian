@@ -160,7 +160,7 @@ test("角色详情可以靠地址直接打开（刷新不丢位置）", async ()
   assert.equal(panel.querySelector(".detail-head h2").textContent, "林晚");
   assert.deepEqual(
     [...panel.querySelectorAll(".tab")].map((node) => node.textContent),
-    ["人设", "形象", "记忆", "状态"],
+    ["人设", "说话方式", "形象", "声音", "记忆", "状态"],
   );
   // 列表也在同一页，详情在上、卡片在下。
   assert.equal(document.querySelectorAll("#characterGrid .character-card").length, 1);
