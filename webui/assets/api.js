@@ -38,6 +38,15 @@ export async function request(path, options = {}) {
   return response.json();
 }
 
+// 纯文本响应（会话导出走 Markdown，不是 JSON）。
+async function requestText(path, options = {}) {
+  const response = await fetch(path, { credentials: "same-origin", ...options });
+  if (!response.ok) {
+    throw new Error(await readError(response));
+  }
+  return response.text();
+}
+
 export const api = {
   ping: () => request("/v1/xijian/web/ping"),
   models: () => request("/v1/models"),
@@ -95,15 +104,43 @@ export const api = {
   },
   characters: () => request("/v1/xijian/characters?limit=100"),
   character: (id) => request(`/v1/xijian/characters/${encodeURIComponent(id)}`),
-  createSession: (title) =>
+  createSession: (title, extra = {}) =>
     request("/v1/xijian/sessions", {
       method: "POST",
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, ...extra }),
     }),
-  appendMessage: (sessionID, role, content) =>
+  appendMessage: (sessionID, role, content, xijian = null) =>
     request(`/v1/xijian/sessions/${encodeURIComponent(sessionID)}/messages`, {
       method: "POST",
-      body: JSON.stringify({ role, content }),
+      body: JSON.stringify(xijian ? { role, content, xijian } : { role, content }),
+    }),
+  // 会话列表：query 支持 character_id / world_id / limit / order / after / before。
+  listSessions: (query = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null || value === "") continue;
+      params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return request(`/v1/xijian/sessions${suffix}`);
+  },
+  getSession: (sessionID) => request(`/v1/xijian/sessions/${encodeURIComponent(sessionID)}`),
+  patchSession: (sessionID, patch) =>
+    request(`/v1/xijian/sessions/${encodeURIComponent(sessionID)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteMessage: (sessionID, messageID) =>
+    request(
+      `/v1/xijian/sessions/${encodeURIComponent(sessionID)}/messages/${encodeURIComponent(messageID)}`,
+      { method: "DELETE" }
+    ),
+  exportSession: (sessionID) =>
+    requestText(`/v1/xijian/sessions/${encodeURIComponent(sessionID)}/export`),
+  importSessions: (sessions) =>
+    request("/v1/xijian/sessions/import", {
+      method: "POST",
+      body: JSON.stringify({ sessions }),
     }),
   worlds: () => request("/v1/xijian/worlds?limit=100"),
   world: (id) => request(`/v1/xijian/worlds/${encodeURIComponent(id)}`),

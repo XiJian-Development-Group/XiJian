@@ -26,7 +26,10 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 const STORE_CONVERSATIONS = "xijian.web.conversations";
+const STORE_MIGRATED = "xijian.web.conversations.migrated";
 const STORE_ACTIVE = "xijian.web.activeConversation";
+// 服务端会话是主数据源，本地缓存只是离线兜底；一次取满一页（上限 100）。
+const SESSION_PAGE_LIMIT = 100;
 
 const state = {
   view: "chat",
@@ -97,6 +100,182 @@ function createConversation(characterID) {
 function touchConversation(conversation) {
   conversation.updatedAt = Date.now();
   saveConversations();
+}
+
+// ---------------------------------------------------------------------------
+// 会话同步：Core 是主数据源，localStorage 只是离线兜底
+// ---------------------------------------------------------------------------
+
+/** 服务端记录 → 本地会话对象。本地字段是驼峰，服务端是下划线。 */
+function serverSessionToConversation(record) {
+  const messages = Array.isArray(record.messages) ? record.messages : [];
+  return {
+    id: record.id,
+    characterID: record.character_id ?? null,
+    worldID: record.world_id ?? null,
+    title: record.title || "新对话",
+    messages: messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+      ...(message.xijian ? { xijian: message.xijian } : {}),
+    })),
+    // 服务端已有的消息都算已同步；syncedCount 之后的才是待上传的尾巴。
+    syncedCount: messages.length,
+    updatedAt: (record.updated_at ?? 0) * 1000,
+    onServer: true,
+  };
+}
+
+/** 把本地缓存里标记为未同步的尾巴接回服务端记录，避免刷新丢消息。 */
+function mergeUnsyncedTail(conversation, cached) {
+  if (!cached || !Array.isArray(cached.messages)) return conversation;
+  const tail = cached.messages.filter((message) => message && message.unsynced);
+  if (tail.length === 0) return conversation;
+  conversation.messages.push(...tail.map((message) => ({ ...message, unsynced: true })));
+  conversation.updatedAt = Math.max(conversation.updatedAt, cached.updatedAt ?? 0);
+  return conversation;
+}
+
+/** 用服务端列表替换本地状态；缓存顺序保持「旧在前」，与 saveConversations 的截取一致。 */
+function adoptServerSessions(records, cached) {
+  const cacheByID = new Map((cached ?? []).map((conversation) => [conversation.id, conversation]));
+  const serverIDs = new Set(records.map((record) => record.id));
+  const conversations = records.map((record) =>
+    mergeUnsyncedTail(serverSessionToConversation(record), cacheByID.get(record.id))
+  );
+  // 服务端还没有、本地却有内容的会话原样留在内存里：它们会在进入时补传，
+  // 直接丢掉等于清空用户的旧对话。
+  for (const conversation of cached ?? []) {
+    if (!conversation || serverIDs.has(conversation.id)) continue;
+    if (!Array.isArray(conversation.messages) || conversation.messages.length === 0) continue;
+    conversations.push({ ...conversation, onServer: false, syncedCount: 0 });
+  }
+  state.conversations = conversations.sort((a, b) => a.updatedAt - b.updatedAt);
+  const stored = localStorage.getItem(STORE_ACTIVE);
+  state.activeConversationID = state.conversations.some((conversation) => conversation.id === stored)
+    ? stored
+    : state.conversations[state.conversations.length - 1]?.id ?? null;
+  saveConversations();
+  return state.conversations.length > 0;
+}
+
+/**
+ * 服务端没有会话、本地有旧数据时导入一次。
+ * 成功才把 STORE_CONVERSATIONS 改名到 STORE_MIGRATED；失败原样保留，下次启动再试。
+ */
+async function migrateLocalConversations() {
+  if (localStorage.getItem(STORE_MIGRATED)) return false;
+  const raw = localStorage.getItem(STORE_CONVERSATIONS);
+  if (!raw) return false;
+  let cached = [];
+  try {
+    cached = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(cached) || cached.length === 0) return false;
+  const sessions = cached
+    .filter(
+      (conversation) =>
+        conversation && Array.isArray(conversation.messages) && conversation.messages.length > 0
+    )
+    .map((conversation) => ({
+      title: conversation.title || "新对话",
+      character_id: conversation.characterID ?? null,
+      world_id: conversation.worldID ?? null,
+      messages: conversation.messages
+        .filter((message) => message && typeof message.content === "string")
+        .map((message) => ({
+          role: message.role || "user",
+          content: message.content,
+          ...(message.xijian ? { xijian: message.xijian } : {}),
+        })),
+    }))
+    .filter((session) => session.messages.length > 0);
+  if (sessions.length === 0) return false;
+  await api.importSessions(sessions);
+  localStorage.setItem(STORE_MIGRATED, raw);
+  localStorage.removeItem(STORE_CONVERSATIONS);
+  return true;
+}
+
+/** 启动时优先读服务端；服务端为空且本地有数据则先迁移一次再读。 */
+async function loadRemoteConversations() {
+  const cached = state.conversations;
+  const page = await api.listSessions({ limit: SESSION_PAGE_LIMIT, order: "desc" });
+  const records = Array.isArray(page?.data) ? page.data : [];
+  if (records.length === 0 && (await migrateLocalConversations())) {
+    const after = await api.listSessions({ limit: SESSION_PAGE_LIMIT, order: "desc" });
+    return adoptServerSessions(Array.isArray(after?.data) ? after.data : [], []);
+  }
+  return adoptServerSessions(records, cached);
+}
+
+/** 本地新建的会话在第一次上传时补建服务端记录，并把 id 换成服务端 id。 */
+async function ensureServerSession(conversation) {
+  if (conversation.onServer) return conversation.id;
+  const record = await api.createSession(conversation.title || "新对话", {
+    character_id: conversation.characterID ?? null,
+    world_id: conversation.worldID ?? null,
+  });
+  if (!record?.id) throw new Error("服务端没有返回会话 id");
+  const previousID = conversation.id;
+  conversation.id = record.id;
+  conversation.onServer = true;
+  if (state.activeConversationID === previousID) {
+    state.activeConversationID = record.id;
+  }
+  saveConversations();
+  return record.id;
+}
+
+// 正在上传的会话 id；同一个会话的并发 flush 交给已在跑的那一次处理
+// （循环里每次都重读 messages.length，后加的消息会被同一轮带上）。
+const syncingConversations = new Set();
+
+/**
+ * 把 syncedCount 之后的消息逐条写到服务端。
+ * 失败时把剩下的消息标成 unsynced（界面显示「未同步」），下一次进会话再重试。
+ */
+async function flushConversation(conversation) {
+  if (syncingConversations.has(conversation.id)) return true;
+  let index = Number.isInteger(conversation.syncedCount) ? conversation.syncedCount : 0;
+  if (index >= conversation.messages.length) return true;
+  // 本地新建的会话会在写第一条时换成服务端 id，锁按变更前的 id 记。
+  const lockID = conversation.id;
+  syncingConversations.add(lockID);
+  try {
+    const sessionID = await ensureServerSession(conversation);
+    while (index < conversation.messages.length) {
+      const message = conversation.messages[index];
+      await api.appendMessage(sessionID, message.role, message.content, message.xijian ?? null);
+      message.unsynced = false;
+      index += 1;
+      conversation.syncedCount = index;
+      saveConversations();
+    }
+    conversation.syncError = "";
+    return true;
+  } catch (error) {
+    for (let cursor = index; cursor < conversation.messages.length; cursor += 1) {
+      conversation.messages[cursor].unsynced = true;
+    }
+    conversation.syncedCount = index;
+    conversation.syncError = error.message;
+    saveConversations();
+    return false;
+  } finally {
+    syncingConversations.delete(lockID);
+  }
+}
+
+/** 进入会话时重试上传未同步的消息，重画一遍让「未同步」标记跟着消失或保留。 */
+async function retryConversationSync(conversation) {
+  if (!conversation) return;
+  const synced = Number.isInteger(conversation.syncedCount) ? conversation.syncedCount : 0;
+  if (synced >= conversation.messages.length) return;
+  await flushConversation(conversation);
+  renderThread();
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +381,7 @@ function renderRecent() {
       syncCharacterSelect();
       renderThread();
       renderRecent();
+      retryConversationSync(conversation);
     });
     list.append(button);
   }
@@ -290,7 +470,18 @@ function renderThread() {
 
   const character = characterByID(conversation.characterID);
   for (const message of messages) {
-    thread.append(messageNode(message.role, message.content, character));
+    const node = messageNode(message.role, message.content, character);
+    if (message.unsynced) {
+      // 写服务端失败的消息留个标记，下次进会话时重试上传。
+      const badge = document.createElement("span");
+      badge.textContent = "未同步";
+      badge.style.display = "inline-block";
+      badge.style.marginTop = "6px";
+      badge.style.fontSize = "12px";
+      badge.style.color = "var(--text-secondary)";
+      node.querySelector(".bubble").append(badge);
+    }
+    thread.append(node);
   }
   thread.scrollTop = thread.scrollHeight;
 }
@@ -1224,6 +1415,7 @@ function selectCharacter(characterID) {
   syncCharacterSelect();
   renderThread();
   renderRecent();
+  if (existing) retryConversationSync(existing);
 }
 
 function newConversation() {
@@ -1294,6 +1486,7 @@ async function send() {
   setStreaming(true);
   state.abortController = new AbortController();
   let shown = "";
+  let streamError = "";
 
   try {
     await streamChat({
@@ -1310,7 +1503,7 @@ async function send() {
     bubbleBody.classList.remove("typing");
     if (!shown.trim()) {
       bubbleNode.remove();
-      showThreadError("这次没有生成任何内容。");
+      streamError = "这次没有生成任何内容。";
     } else {
       conversation.messages.push({ role: "assistant", content: shown });
       touchConversation(conversation);
@@ -1323,14 +1516,20 @@ async function send() {
       if (shown.trim()) {
         conversation.messages.push({ role: "assistant", content: shown });
         touchConversation(conversation);
-        renderThread();
       }
     } else {
-      showThreadError(`发送失败：${error.message}`);
+      streamError = `发送失败：${error.message}`;
     }
   } finally {
     setStreaming(false);
     state.abortController = null;
+    // 流式结束后一次性写服务端：用户消息与助手消息一起写，不按 delta 写。
+    await flushConversation(conversation);
+    renderThread();
+    if (streamError) showThreadError(streamError);
+    if (conversation.syncError) {
+      showThreadError(`会话未同步：${conversation.syncError}。下次进入这个会话时会重试。`);
+    }
     renderRecent();
   }
 }
@@ -1799,6 +1998,12 @@ async function boot() {
   }
 
   await Promise.all([loadModels(), loadAiModels(), loadBackends(), loadCharacters(), loadPresets()]);
+  try {
+    // 服务端是会话的主数据源；读不到时沿用本地缓存（离线兜底），不打断启动。
+    await loadRemoteConversations();
+  } catch (error) {
+    console.warn("读取服务端会话失败，沿用本地缓存：", error.message);
+  }
   syncCharacterSelect();
 
   const conversation = activeConversation();
