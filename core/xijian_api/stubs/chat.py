@@ -179,7 +179,8 @@ def _resolve_dynamic_remote(model_id: str) -> ChatBackend | None:
 
     record = None
     for rec in stubs_state.ai_models.values():
-        if rec.get("name") == model_id:
+        # 三个键都认：界面按 name 选，脚本可能按 id 或服务商模型名调。
+        if model_id in {rec.get("name"), rec.get("id"), rec.get("filename")}:
             record = rec
             break
     if record is None:
@@ -194,9 +195,11 @@ def _resolve_dynamic_remote(model_id: str) -> ChatBackend | None:
             code="backend_unavailable",
         )
 
+    # 发给服务商的是它自己的模型名（filename），不是界面上的显示名。
+    provider_model = (record.get("filename") or "").strip() or model_id
     kwargs: dict[str, Any] = {
         "base_url": (backend.get("base_url") or "").strip(),
-        "model_name": model_id,
+        "model_name": provider_model,
         "headers": backend.get("headers") or {},
     }
     stored_key = kc.get_secret(backend.get("id") or "") or backend.get("api_key") or ""

@@ -4,6 +4,7 @@
 import { api, streamChat } from "./api.js";
 import { connectRealtime } from "./realtime.js";
 import {
+  confirmSheet,
   openForm,
   createMemoryDialog,
   createWorldDialog,
@@ -28,6 +29,8 @@ const state = {
   view: "chat",
   characters: [],
   models: [],
+  aiModels: [],
+  backends: [],
   currentCharacterID: null,
   conversations: [],
   activeConversationID: null,
@@ -209,7 +212,7 @@ function syncCharacterSelect() {
   for (const model of state.models) {
     const option = document.createElement("option");
     option.value = model.id;
-    option.textContent = model.id;
+    option.textContent = model.name || model.id;
     modelSelect.append(option);
   }
   if (state.models.length === 0) {
@@ -387,8 +390,232 @@ const ctx = {
 function renderSettings() {
   $("#settingsURL").textContent = location.origin;
   $("#settingsVersion").textContent = state.version ? `v${state.version}` : "—";
-  const activeModel = $("#modelSelect").value;
+  const activeModel = $("#modelSelect").selectedOptions[0]?.textContent ?? "";
   $("#settingsModel").textContent = activeModel || "—";
+  renderBackendSettings();
+  renderModelSettings();
+}
+
+function settingsRow(title, subtitle, actions) {
+  const row = document.createElement("div");
+  row.className = "list-row";
+  const main = document.createElement("div");
+  main.className = "list-row-main";
+  const heading = document.createElement("div");
+  heading.className = "list-row-title";
+  heading.textContent = title;
+  main.append(heading);
+  if (subtitle) {
+    const sub = document.createElement("div");
+    sub.className = "list-row-sub";
+    sub.textContent = subtitle;
+    main.append(sub);
+  }
+  const box = document.createElement("div");
+  box.className = "list-row-actions";
+  for (const action of actions) box.append(action);
+  row.append(main, box);
+  return row;
+}
+
+function groupTitle(text) {
+  const node = document.createElement("div");
+  node.className = "group-title";
+  node.textContent = text;
+  return node;
+}
+
+function smallButton(label, onClick, kind = "text-button") {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = kind;
+  node.textContent = label;
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function renderBackendSettings() {
+  const box = $("#settingsBackends");
+  box.textContent = "";
+  box.append(groupTitle("AI 后端"));
+  if (state.backends.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "prose";
+    empty.textContent = "还没有配置 AI 后端。添加一个 OpenAI 兼容的服务，就能在对话里选它的模型。";
+    box.append(empty);
+  }
+  for (const backend of state.backends) {
+    const subtitle = `${backend.base_url}${backend.has_api_key ? "" : " · 未填密钥"}`;
+    box.append(
+      settingsRow(backend.name, subtitle, [
+        smallButton("编辑", () => openBackendForm(backend)),
+        smallButton("删除", () => removeBackend(backend), "text-button danger-text"),
+      ])
+    );
+  }
+  box.append(
+    smallButton("添加后端", () => openBackendForm(null), "button")
+  );
+}
+
+function renderModelSettings() {
+  const box = $("#settingsModels");
+  box.textContent = "";
+  box.append(groupTitle("模型"));
+  if (state.aiModels.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "prose";
+    empty.textContent = "还没有模型。先添加后端，再给它加一个模型。";
+    box.append(empty);
+  }
+  for (const model of state.aiModels) {
+    const backend = state.backends.find((item) => item.id === model.backend_id);
+    const subtitle = [backend ? backend.name : model.backend_id, model.filename]
+      .filter(Boolean)
+      .join(" · ");
+    box.append(
+      settingsRow(model.name || model.id, subtitle, [
+        smallButton("删除", () => removeModel(model), "text-button danger-text"),
+      ])
+    );
+  }
+  const disabled = state.backends.length === 0;
+  const add = smallButton("添加模型", () => openModelForm(), "button");
+  add.disabled = disabled;
+  box.append(add);
+}
+
+async function openBackendForm(backend) {
+  const values = await openForm({
+    title: backend ? "编辑 AI 后端" : "添加 AI 后端",
+    submitLabel: backend ? "保存" : "添加",
+    fields: [
+      { name: "name", label: "名称", value: backend?.name ?? "", placeholder: "例如 本地 Ollama" },
+      {
+        name: "type",
+        label: "类型",
+        type: "select",
+        value: backend?.type ?? "openai_compatible",
+        options: [
+          { value: "openai_compatible", label: "OpenAI 兼容" },
+          { value: "openai", label: "OpenAI" },
+        ],
+      },
+      { name: "base_url", label: "Base URL", value: backend?.base_url ?? "", placeholder: "http://127.0.0.1:11434/v1" },
+      {
+        name: "api_key",
+        label: backend?.has_api_key ? "API Key（留空表示不修改）" : "API Key",
+        type: "password",
+        value: "",
+        placeholder: "可选",
+      },
+      {
+        name: "is_default",
+        label: "设为默认",
+        type: "select",
+        value: backend?.is_default ? "yes" : "no",
+        options: [
+          { value: "no", label: "否" },
+          { value: "yes", label: "是" },
+        ],
+      },
+    ],
+  });
+  if (!values) return;
+  try {
+    const payload = {
+      name: values.name,
+      type: values.type,
+      base_url: values.base_url,
+      is_default: values.is_default === "yes",
+    };
+    if (values.api_key) payload.api_key = values.api_key;
+    if (backend) {
+      await api.backends.update(backend.id, payload);
+    } else {
+      await api.backends.create(payload);
+    }
+    await loadBackends();
+    await loadModels();
+    syncCharacterSelect();
+    renderSettings();
+    toast(backend ? "后端已更新" : "后端已添加");
+  } catch (error) {
+    toast(`保存失败：${error.message}`, "error");
+  }
+}
+
+async function removeBackend(backend) {
+  const ok = await confirmSheet({
+    title: "删除后端",
+    message: `删除「${backend.name}」？它的模型也会一起消失，已下载的文件不会删。`,
+    confirmLabel: "删除",
+  });
+  if (!ok) return;
+  try {
+    await api.backends.remove(backend.id);
+    await loadBackends();
+    await loadModels();
+    syncCharacterSelect();
+    renderSettings();
+    toast("后端已删除");
+  } catch (error) {
+    toast(`删除失败：${error.message}`, "error");
+  }
+}
+
+async function openModelForm() {
+  if (state.backends.length === 0) {
+    toast("先添加一个 AI 后端");
+    return;
+  }
+  const values = await openForm({
+    title: "添加模型",
+    submitLabel: "添加",
+    fields: [
+      { name: "name", label: "名称", placeholder: "例如 Qwen2.5 7B" },
+      {
+        name: "backend_id",
+        label: "后端",
+        type: "select",
+        value: state.backends.find((item) => item.is_default)?.id ?? state.backends[0].id,
+        options: state.backends.map((item) => ({ value: item.id, label: item.name })),
+      },
+      { name: "filename", label: "模型标识", placeholder: "例如 qwen2.5:7b" },
+    ],
+  });
+  if (!values) return;
+  try {
+    await api.aiModels.create({
+      name: values.name,
+      backend_id: values.backend_id,
+      filename: values.filename,
+    });
+    await Promise.all([loadAiModels(), loadModels()]);
+    syncCharacterSelect();
+    renderSettings();
+    toast("模型已添加");
+  } catch (error) {
+    toast(`添加失败：${error.message}`, "error");
+  }
+}
+
+async function removeModel(model) {
+  const ok = await confirmSheet({
+    title: "删除模型",
+    message: `删除模型「${model.name || model.id}」？`,
+    confirmLabel: "删除",
+  });
+  if (!ok) return;
+  try {
+    await api.aiModels.remove(model.id);
+    await Promise.all([loadAiModels(), loadModels()]);
+    syncCharacterSelect();
+    renderSettings();
+    toast("模型已删除");
+  } catch (error) {
+    toast(`删除失败：${error.message}`, "error");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -533,6 +760,24 @@ async function loadModels() {
   }
 }
 
+async function loadAiModels() {
+  try {
+    const envelope = await api.aiModels.list();
+    state.aiModels = Array.isArray(envelope?.data) ? envelope.data : [];
+  } catch {
+    state.aiModels = [];
+  }
+}
+
+async function loadBackends() {
+  try {
+    const envelope = await api.backends.list();
+    state.backends = Array.isArray(envelope?.data) ? envelope.data : [];
+  } catch {
+    state.backends = [];
+  }
+}
+
 async function loadCharacters() {
   try {
     const envelope = await api.characters();
@@ -561,7 +806,7 @@ async function boot() {
     );
   }
 
-  await Promise.all([loadModels(), loadCharacters()]);
+  await Promise.all([loadModels(), loadAiModels(), loadBackends(), loadCharacters()]);
   syncCharacterSelect();
 
   const conversation = activeConversation();

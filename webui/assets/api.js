@@ -2,6 +2,8 @@
 // 浏览器认证走 HttpOnly 会话 cookie（打开页面时由 Core 下发），
 // 所以这里不需要也不应该接触 Bearer token。
 
+const jsonBody = (body) => JSON.stringify(body);
+
 async function readError(response) {
   let detail = "";
   try {
@@ -39,6 +41,17 @@ export async function request(path, options = {}) {
 export const api = {
   ping: () => request("/v1/xijian/web/ping"),
   models: () => request("/v1/models"),
+  backends: {
+    list: () => request("/v1/xijian/backends"),
+    create: (body) => request("/v1/xijian/backends", { method: "POST", body: jsonBody(body) }),
+    update: (id, body) => request(`/v1/xijian/backends/${id}`, { method: "PATCH", body: jsonBody(body) }),
+    remove: (id) => request(`/v1/xijian/backends/${id}`, { method: "DELETE" }),
+  },
+  aiModels: {
+    list: () => request("/v1/xijian/models"),
+    create: (body) => request("/v1/xijian/models", { method: "POST", body: jsonBody(body) }),
+    remove: (id) => request(`/v1/xijian/models/${id}`, { method: "DELETE" }),
+  },
   characters: () => request("/v1/xijian/characters?limit=100"),
   character: (id) => request(`/v1/xijian/characters/${encodeURIComponent(id)}`),
   createSession: (title) =>

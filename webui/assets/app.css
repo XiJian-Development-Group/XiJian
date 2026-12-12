@@ -689,6 +689,7 @@ textarea:focus-visible,
 .button.primary { background: var(--accent); border-color: transparent; color: #fff; }
 .button.primary:hover { filter: brightness(1.05); }
 .button.danger { color: var(--danger); }
+.text-button.danger-text { color: var(--danger); }
 .button:disabled { opacity: 0.45; cursor: default; }
 
 .search-field, .text-input, .text-area, .path-input {

@@ -1861,3 +1861,11 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 **签名的一个坑**：给 Core 主程序开 hardened runtime 后，PyInstaller 自带的 `Python.framework` 会因 Team ID 与主程序不同被库校验拒绝加载（`mapping process and mapped file (non-platform) have different Team IDs`）。Core 里的二进制一律普通签名，不开 `--options runtime`；`.app` 仍然开。
 
 **验证**：`swift test` 6 条（布局、数据保留、重装备份、卸载保数据、回滚、plist 转义）全过；安装器命令行在临时 root 跑完整流程（安装 → 布局 → 数据 → shim 跑 `version` → 签名随复制保留 → 状态 JSON → 重装备份 → 卸载保数据）全过；本机真实安装后 `healthz=200`、`隙间.app --print` 输出 `http://127.0.0.1:18500/`、Core/Agent/Launcher 签名校验通过。图形界面与 launchd 的实际拉起未在本机验证（网关不允许 bootstrap，窗口也没开）。
+
+### 设置页：AI 后端与模型（第五阶段）
+
+- 设置页不再是只读占位：新增「AI 后端」与「模型」两组，可添加、编辑、删除。后端支持 OpenAI / OpenAI 兼容两种类型、Base URL、API Key（写钥匙串，界面留空表示不修改）、设为默认；模型挂在后端下，添加后立刻出现在对话的模型下拉里。
+- 两套模型列表不是一回事：`/v1/models` 是给对话用的 OpenAI 风格清单（`id` 即传给服务商的模型名，动态模型以显示名出现），`/v1/xijian/models` 是管理用的记录（`aimdl_` 开头，带 name / filename / backend_id）。设置页读写后者，对话下拉读前者。
+- 顺手修了一个真 bug：`stubs/chat.py` 的 `_resolve_dynamic_remote` 原来只按显示名匹配，并把显示名当 `model_name` 发给服务商，OpenAI 兼容后端会 404。现在 name / id / filename 三个键都认，发给服务商的是 `filename`（例如 `qwen2.5:7b`）。
+
+**验证**：新增 `core/tests/test_dynamic_model_resolution.py` 3 条（按显示名解析时 `model_name` 是 filename、按 filename 也能解析、未知模型返回 None）。设置页用 Playwright 跑完整流程：添加后端 → 添加模型 → 对话下拉出现新模型 → 编辑后端 → 删除模型 → 删除后端，控制台零报错。

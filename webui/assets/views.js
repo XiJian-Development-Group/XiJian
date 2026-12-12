@@ -86,7 +86,11 @@ export function openForm({ title, fields, submitLabel = "保存", onSubmit }) {
           input.append(item);
         }
       } else {
-        input = el("input", { class: "text-input", type: "text", placeholder: field.placeholder ?? "" });
+        input = el("input", {
+          class: "text-input",
+          type: field.type === "password" ? "password" : "text",
+          placeholder: field.placeholder ?? "",
+        });
         input.value = field.value ?? "";
       }
       inputs.set(field.name, input);
