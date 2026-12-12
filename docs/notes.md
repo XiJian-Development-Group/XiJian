@@ -1889,3 +1889,9 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - `release-notes.md` 顶部新增 v2.0.0 段落，release body 只取这一段。
 - tag `v2.0.0`（此前 Core 用 `Core@vX`，v2 是整包发布，改用不带前缀的 tag），资产 `XiJian-2.0.0-installer.zip`（29 MB，含签名后的安装器）。
 - `xijian version` 改打构建版本；安装器 status 读 payload 的 `VERSION` 文件，避免运行 payload 二进制时写日志破坏签名封条。
+
+### 消息 Markdown 渲染（v2.0.1）
+
+- 原来的渲染器只处理粗体、行内代码和围栏代码，标题、列表、表格、引用、链接全部原样显示。现在拆到 `webui/assets/markdown.js`：标题（h1–h4）、有序/无序列表、引用、表格、分隔线、链接、斜体、删除线、围栏代码都渲染；先转义再拼标签，链接只放行 http/https/mailto。
+- 回归测试 `webui/tests/markdown.test.mjs`，跑法 `node --test webui/tests`，7 条全过；另用 Playwright 把「DeepSeek 自我介绍」那段原文塞进对话，断言 3 个 h2、7 个 li、表格、引用、链接、代码块、分隔线都在，正文里没有残留的 `## `。
+- v2.0.0 已发布后才发现这个问题，按规矩开 v2.0.1 新 tag 重新发，没有复用旧 tag。
