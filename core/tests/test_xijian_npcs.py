@@ -102,6 +102,19 @@ class TestConstants:
     def test_tick_interval_default_60s(self):
         assert DEFAULT_TICK_INTERVAL_SECONDS == 60.0
 
+    def test_max_thinks_per_tick_is_3(self):
+        # 设计 §4.5：每世界每 tick 最多让 3 个 NPC 思考。
+        assert npcs_stub.MAX_THINKS_PER_TICK == 3
+
+    def test_think_log_contract_registered(self):
+        # 思考器写 action="think"，reason 取 model / timeout / degraded_static。
+        assert "think" in npcs_stub.ACTIONS
+        assert {"model", "timeout", "degraded_static"} <= npcs_stub.REASONS
+
+    def test_state_fields_cover_thinker_deltas(self):
+        # 思考器 state_delta 白名单里的三个字段都必须能被 apply 接受。
+        assert {"mood", "energy", "alert"} <= set(npcs_stub.NPC_STATE_FIELDS)
+
 
 # ---------------------------------------------------------------------------
 # Pure helpers / 纯辅助函数
@@ -558,6 +571,17 @@ class TestTickWorld:
             npcs_stub.tick_world(world["id"])
             refreshed = npcs_stub.get(npc["id"])
             assert refreshed["last_think_at"] is not None
+        finally:
+            worlds_stub.delete(world["id"])
+
+    def test_thinker_off_by_default(self):
+        # conftest 置 XIJIAN_NPC_THINK=0：tick 只调档与记账，不打模型。
+        world = worlds_stub.create(name="W")
+        try:
+            npcs_stub.create(world_id=world["id"], name="x")
+            out = npcs_stub.tick_world(world["id"])
+            assert out["thinks"] == 0
+            assert out["think_results"] == []
         finally:
             worlds_stub.delete(world["id"])
 

@@ -490,6 +490,226 @@ class TestEnvironment:
         )
         assert res.status_code == 404
 
+    # -- v2 §4.4 天气词表统一 -------------------------------------------------
+
+    def test_default_weather_uses_director_vocabulary(self):
+        from xijian_api.stubs import world_director as director_stub
+
+        assert env_stub.DEFAULT_WEATHER == "clear"
+        assert env_stub.WEATHER_VALUES == director_stub.WEATHER_VALUES
+        assert "sunny" not in env_stub.WEATHER_VALUES
+
+    def test_environment_exposes_clock_fields(self, client, auth_headers, world):
+        data = client.get(
+            f"/v1/xijian/worlds/{world}/environment", headers=auth_headers
+        ).get_json()
+        assert data["day"] == 1
+        assert data["season"] == "spring"
+        assert data["time_scale"] == 60.0
+        assert data["paused"] is False
+
+    def test_patch_normalises_legacy_sunny(self, client, auth_headers, world):
+        res = client.patch(
+            f"/v1/xijian/worlds/{world}/environment",
+            json={"weather": "sunny"},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200
+        assert res.get_json()["weather"] == "clear"
+        # 落盘后读回来也是规范值。
+        assert env_stub.get(world)["weather"] == "clear"
+
+    def test_patch_rejects_unknown_weather(self, client, auth_headers, world):
+        res = client.patch(
+            f"/v1/xijian/worlds/{world}/environment",
+            json={"weather": "紫色浓雾"},
+            headers=auth_headers,
+        )
+        assert res.status_code == 400
+        assert res.get_json()["error"]["code"] == "environment_error"
+
+    def test_patch_rejects_non_positive_time_scale(self, client, auth_headers, world):
+        res = client.patch(
+            f"/v1/xijian/worlds/{world}/environment",
+            json={"time_scale": 0},
+            headers=auth_headers,
+        )
+        assert res.status_code == 400
+        assert res.get_json()["error"]["code"] == "environment_error"
+
+    def test_patch_day_moves_the_season(self, client, auth_headers, world):
+        res = client.patch(
+            f"/v1/xijian/worlds/{world}/environment",
+            json={"day": 31},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200
+        data = res.get_json()
+        assert data["day"] == 31
+        assert data["season"] == "summer"
+
+    def test_patch_broadcasts_environment_changed(
+        self, client, auth_headers, world, monkeypatch
+    ):
+        from xijian_api.routes import ws_routes
+
+        events: list[tuple[str, dict]] = []
+        monkeypatch.setattr(
+            ws_routes,
+            "publish_event",
+            lambda event_type, data=None: events.append((event_type, data)),
+        )
+        res = client.patch(
+            f"/v1/xijian/worlds/{world}/environment",
+            json={"weather": "rain"},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200
+        assert len(events) == 1
+        event_type, payload = events[0]
+        assert event_type == "world.environment.changed"
+        assert payload["world_id"] == world
+        assert payload["weather"] == "rain"
+        for key in ("time_of_day", "light_level", "day", "season"):
+            assert key in payload
+
+    def test_patch_same_value_does_not_broadcast(
+        self, client, auth_headers, world, monkeypatch
+    ):
+        from xijian_api.routes import ws_routes
+
+        events: list[tuple[str, dict]] = []
+        monkeypatch.setattr(
+            ws_routes,
+            "publish_event",
+            lambda event_type, data=None: events.append((event_type, data)),
+        )
+        # 新世界默认就是 clear，写回同值不算变化。
+        res = client.patch(
+            f"/v1/xijian/worlds/{world}/environment",
+            json={"weather": "clear"},
+            headers=auth_headers,
+        )
+        assert res.status_code == 200
+        assert events == []
+
+
+class TestEnvSimulator:
+    """环境模拟器：按设计 §4.4 的马尔可夫表漂移天气。"""
+
+    class _FixedRandom:
+        """返回固定随机数的替身，让采样结果可预测。"""
+
+        def __init__(self, value: float) -> None:
+            self._value = value
+
+        def random(self) -> float:
+            return self._value
+
+    def _seed(self, world: str, **fields) -> dict:
+        record = env_stub.ensure_environment(world)
+        record.update(
+            {
+                "weather": "clear",
+                "day": 1,
+                "season": "spring",
+                "time_of_day": 720,
+                "last_weather_roll_total": None,
+            }
+        )
+        record.update(fields)
+        stubs_state.world_environment[world] = record
+        return record
+
+    def test_first_step_records_baseline_only(self, world):
+        self._seed(world)
+        sim = env_stub.EnvSimulator()
+        summary = sim.step(world)
+        assert summary["rolled"] is False
+        assert summary["reason"] == "baseline"
+        assert env_stub.get(world)["weather"] == "clear"
+
+    def test_step_waits_for_thirty_world_minutes(self, world):
+        # 绝对世界分钟 = day*1440 + time_of_day；基线取 720 分钟（day 1）。
+        self._seed(world, last_weather_roll_total=1440.0 + 720.0)
+        sim = env_stub.EnvSimulator(rng=self._FixedRandom(0.65))
+        # 29 分钟：不掷。
+        record = env_stub.get(world)
+        record["time_of_day"] = 749
+        stubs_state.world_environment[world] = record
+        assert sim.step(world) is None
+        # 满 30 分钟：掷一次。
+        record["time_of_day"] = 750
+        stubs_state.world_environment[world] = record
+        summary = sim.step(world)
+        assert summary["rolled"] is True
+        assert summary["weather"] == "cloudy"
+
+    def test_roll_samples_the_markov_row(self, world):
+        self._seed(world)
+        sim = env_stub.EnvSimulator(rng=self._FixedRandom(0.65))
+        summary = sim.roll(world)
+        # clear 行（字典序 clear 0.60, cloudy 0.30, windy 0.10）→ 0.65 落在 cloudy。
+        assert summary["previous"] == "clear"
+        assert summary["weather"] == "cloudy"
+        assert summary["changed"] is True
+
+    def test_winter_rain_gains_a_snow_transition(self):
+        winter = env_stub.transition_probabilities("rain", "winter")
+        spring = env_stub.transition_probabilities("rain", "spring")
+        assert winter["snow"] > 0
+        assert "snow" not in spring
+        assert winter["snow"] == pytest.approx(0.5 / 1.5)
+
+    def test_summer_overcast_is_less_likely_to_rain(self):
+        summer = env_stub.transition_probabilities("overcast", "summer")
+        spring = env_stub.transition_probabilities("overcast", "spring")
+        assert summer["rain"] < spring["rain"]
+
+    def test_simulator_broadcasts_weather_change(self, world, monkeypatch):
+        from xijian_api.routes import ws_routes
+
+        self._seed(world)
+        events: list[tuple[str, dict]] = []
+        monkeypatch.setattr(
+            ws_routes,
+            "publish_event",
+            lambda event_type, data=None: events.append((event_type, data)),
+        )
+        sim = env_stub.EnvSimulator(rng=self._FixedRandom(0.65))
+        sim.roll(world)
+        assert len(events) == 1
+        event_type, payload = events[0]
+        assert event_type == "world.environment.changed"
+        assert payload["weather"] == "cloudy"
+        assert payload["world_id"] == world
+
+    def test_skips_inactive_worlds(self, world):
+        self._seed(world, last_weather_roll_total=0.0)
+        stubs_state.worlds[world]["is_active"] = False
+        sim = env_stub.EnvSimulator(rng=self._FixedRandom(0.65))
+        assert sim.step(world) is None
+        assert env_stub.get(world)["weather"] == "clear"
+
+    def test_simulator_respects_disable_flag(self, monkeypatch):
+        monkeypatch.setenv("XIJIAN_ENV_SIM", "0")
+        assert env_stub.start() == {"started": False, "reason": "disabled_by_env"}
+        assert env_stub.status()["enabled_by_env"] is False
+
+    def test_scheduler_can_start_and_stop(self, monkeypatch):
+        monkeypatch.setenv("XIJIAN_ENV_SIM", "1")
+        monkeypatch.setenv("XIJIAN_ENV_SIM_SECONDS", "1")
+        env_stub.stop()
+        try:
+            started = env_stub.start()
+            assert started["started"] is True
+            # 启动时重读环境变量，间隔不再固定为构造时的默认值。
+            assert started["interval_s"] == 1.0
+            assert env_stub.status()["running"] is True
+        finally:
+            env_stub.stop()
+        assert env_stub.status()["running"] is False
+
 
 class TestComputeView:
     def test_get_compute(self, client, auth_headers, world):

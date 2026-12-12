@@ -44,6 +44,7 @@ from xijian_api.stubs import (
     multimodal,
     wallets,
     world_audit,
+    world_clock,
     world_compute_config,
     world_currencies,
     world_economy_state,
@@ -126,6 +127,10 @@ def seed_all(seed_demo_data: bool = True) -> None:
     events.seed_default()
     # A4 世界导演 — 独立的一次 AI 调用维持世界自洽（与其他调度器一样环境变量门控）
     world_director.seed_default()
+    # 设计 §4.4 — 世界时钟自行推进 time_of_day，环境模拟器按马尔可夫表漂移天气。
+    # 两者都不播种数据，属于系统级默认值；线程与其他调度器一样受环境变量门控。
+    world_clock.seed_default()
+    world_environment.seed_default()
     # A4.3 scene system — no default POIs / travel modes / scene
     # interactions; the world library is operator-curated.  We still
     # call the seed hooks so future additions have a stable entry point.
@@ -141,6 +146,12 @@ def seed_all(seed_demo_data: bool = True) -> None:
     # A4.4 经济 — 无默认货币 / 钱包 / 交易；运营按世界定义货币并通过
     # 路由层授予初始余额。我们仍调用播种钩子，以便未来添加有确定入口点。
     world_currencies.seed_default()
+    # Design §4.9 — the seed hook also starts the global economy tick thread
+    # (``XIJIAN_ECONOMY_TICK``, default 600 s; the test suite sets 0).  The
+    # thread prices the rolling ten-minute trading window per world.
+    # 设计 §4.9 —— 播种钩子同时启动全局经济 tick 线程
+    # （``XIJIAN_ECONOMY_TICK``，默认 600 秒；测试套件置 0）。该线程按每个
+    # 世界的十分钟滚动交易窗口定价。
     world_economy_state.seed_default()
     wallets.seed_default()
     transactions.seed_default()
@@ -234,6 +245,7 @@ __all__ = [
     "video",
     "wallets",
     "world_audit",
+    "world_clock",
     "world_compute_config",
     "world_currencies",
     "world_economy_state",

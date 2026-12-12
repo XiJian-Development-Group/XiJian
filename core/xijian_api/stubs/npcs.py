@@ -174,6 +174,13 @@ IDLE_INTERVAL_S = 60.0
 #: Default tick interval for the background thread.
 DEFAULT_TICK_INTERVAL_SECONDS = 60.0
 
+#: Hard cap on how many NPCs one world may *think* about in one tick
+#: (design §4.5).  Serial on purpose — the model must not be hit
+#: concurrently (功能清单 §A4.2 AC-3).
+#: 单个世界每次 tick 最多让几个 NPC 真正思考（设计 §4.5）。刻意串行 ——
+#: 不允许并发打模型（功能清单 §A4.2 AC-3）。
+MAX_THINKS_PER_TICK = 3
+
 #: Lower bound for the tick interval — same floor policy as
 #: A3.2 / A4.1.
 _TICK_FLOOR_SECONDS = 1.0
@@ -203,12 +210,19 @@ DEFAULT_DEGRADE_P99_LATENCY_S = 5.0
 #: Scheduling-log ``action`` values.  Forward-compatible — unknown
 #: values are accepted but validated in tests.
 ACTIONS: frozenset[str] = frozenset(
-    {"spawn", "tick", "degrade", "sleep", "wake", "manual", "overload"}
+    {
+        "spawn", "tick", "degrade", "sleep", "wake", "manual", "overload",
+        "think", "state_effect",
+    }
 )
 
 #: Scheduling-log ``reason`` values.
 REASONS: frozenset[str] = frozenset(
-    {"overload", "idle_timeout", "manual", "world_reset", "budget_exceeded", "promote"}
+    {
+        "overload", "idle_timeout", "manual", "world_reset", "budget_exceeded",
+        "promote", "scheduled", "world_event", "npc_think", "think",
+        "model", "timeout", "degraded_static",
+    }
 )
 
 
@@ -223,6 +237,20 @@ _TICK_GENERATION: int = 0
 #: Set to ``True`` when the A5.4 overload handler suspends every NPC.
 #: The background tick skips the world entirely while suspended.
 _SUSPENDED: bool = False
+
+#: world_id -> timestamp of the last think pass.  Gates the thinker so a
+#: world does not hit the model more often than
+#: ``XIJIAN_NPC_THINK_SECONDS`` (design §4.5).
+#: world_id -> 上一轮思考的时间戳。用它把思考频率限制在
+#: ``XIJIAN_NPC_THINK_SECONDS`` 之内（设计 §4.5）。
+_THINK_LAST_PASS: dict[str, float] = {}
+
+#: world_id -> low_active rotation cursor.  Each pass advances it by one
+#: half-window so half of the low-active NPCs get a turn per tick and
+#: everyone is visited within two ticks.
+#: world_id -> low_active 轮转游标。每轮前进半个窗口，使每次 tick 轮到
+#: 一半的 low_active NPC，两轮之内人人有份。
+_THINK_ROTATION: dict[str, int] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -301,15 +329,24 @@ def _should_degrade(
     *,
     npc_idle_seconds: float,
     queue_p99_latency_s: float | None = None,
+    idle_threshold_s: float = 30.0,
 ) -> bool:
     """Decide whether a high_active NPC should be demoted.
 
+    判断一个 high_active NPC 是否该降档。
+
     Returns ``True`` if any of the degradation rules fires.  A
     ``queue_p99_latency_s`` value of ``None`` means "no LLM queue data
-    available — do not degrade on this basis".
+    available — do not degrade on this basis".  ``idle_threshold_s``
+    is widened by the scheduler when the thinker runs, because a
+    thinking NPC is visited once per think pass rather than every 30 s.
+    命中任何一条降级规则即返回 ``True``。``queue_p99_latency_s`` 为
+    ``None`` 表示"没有 LLM 队列数据，不据此降级"。思考器开启时调度器
+    会把 ``idle_threshold_s`` 放宽，因为思考中的 NPC 是按思考轮次被访问
+    的，不是每 30 秒一次。
     """
     # Idle timeout rule — same as character_state's high_active rest.
-    if npc_idle_seconds >= 30.0:
+    if npc_idle_seconds >= idle_threshold_s:
         return True
     # LLM-queue pressure rule — spec §A4.2.
     if queue_p99_latency_s is not None and queue_p99_latency_s > DEFAULT_DEGRADE_P99_LATENCY_S:
@@ -431,9 +468,20 @@ def _append_log(
     from_tier: str | None = None,
     to_tier: str | None = None,
     reason: str | None = None,
+    detail: str | None = None,
     now: float | None = None,
 ) -> dict:
-    """Append a scheduling-log entry.  Returns the stored record."""
+    """Append a scheduling-log entry.  Returns the stored record.
+
+    追加一条调度日志并返回落库记录。
+
+    ``detail`` carries the sub-reason for ``action="think"`` rows
+    (``non_json`` / ``backend_error`` / ``timeout``), so an operator can
+    tell *why* a round degraded without parsing a log message.
+    ``detail`` 承载 ``action="think"`` 行的细分原因（``non_json`` /
+    ``backend_error`` / ``timeout``），运维不必解析日志文本就能看出
+    这一轮为什么降级。
+    """
     log_id = gen_npc_scheduling_log_id()
     entry = {
         "id": log_id,
@@ -443,6 +491,7 @@ def _append_log(
         "from_tier": from_tier,
         "to_tier": to_tier,
         "reason": reason,
+        "detail": detail,
         "created_at": _now_or(now),
     }
     state.npc_scheduling_log[log_id] = entry
@@ -611,8 +660,12 @@ def delete(npc_id: str) -> bool:
 
 #: NPC state fields that world events / scene interactions may
 #: modify.  Mirrors the canonical A3.2 value fields; values are
-#: clamped to [0, 100].
-NPC_STATE_FIELDS: tuple[str, ...] = ("hunger", "thirst", "health", "mood")
+#: clamped to [0, 100].  ``energy`` / ``alert`` are the two fields the
+#: thinker's ``state_delta`` whitelist carries (design §4.5).
+#: NPC 状态字段，事件与场景交互可修改。沿用 A3.2 的值域字段，数值夹到
+#: [0, 100]。``energy`` / ``alert`` 是思考器 ``state_delta`` 白名单里
+#: 携带的两个字段（设计 §4.5）。
+NPC_STATE_FIELDS: tuple[str, ...] = ("hunger", "thirst", "health", "mood", "energy", "alert")
 
 #: Clamp bound for NPC state values.
 NPC_STATE_MAX = 100.0
@@ -767,8 +820,112 @@ def compute_world_summary() -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Scheduling — tick a world, demote over-budget NPCs
+# Scheduling — tick a world, demote over-budget NPCs, let NPCs think
 # ---------------------------------------------------------------------------
+
+
+def _think_settings() -> tuple[bool, float]:
+    """Read the thinker switch and interval, tolerating a broken import.
+
+    读取思考器开关与间隔，导入失败时按关闭处理。
+
+    Returned as ``(enabled, interval_seconds)``.  A failure here must
+    never break the scheduler — no thinker simply means no thinking.
+    返回 ``(enabled, interval_seconds)``。这里出错不能打断调度 ——
+    没有思考器就是不思考而已。
+    """
+    try:
+        from xijian_api.stubs import npc_thinker
+    except Exception:  # noqa: BLE001 — optional module
+        return False, 60.0
+    try:
+        enabled = bool(npc_thinker.think_enabled())
+    except Exception:  # noqa: BLE001
+        enabled = False
+    try:
+        interval = float(npc_thinker.think_interval_seconds())
+    except Exception:  # noqa: BLE001
+        interval = 60.0
+    return enabled, interval
+
+
+def _select_think_candidates(world_id: str) -> list[dict]:
+    """Pick the NPCs this tick should think about, high tier first.
+
+    选出本轮该思考的 NPC，high_active 优先。
+
+    Every ``high_active`` NPC is a candidate on every pass; ``low_active``
+    NPCs take turns — half of them per pass, with the window advancing by
+    one half per pass so all of them are visited within two ticks.  The
+    result is capped at :data:`MAX_THINKS_PER_TICK` and the caller runs
+    them serially (no per-NPC threads — the model must not be hit
+    concurrently).
+    每次 high_active 都参与；low_active 轮流 —— 每次一半，窗口每轮前进
+    半个窗口，两轮之内人人有份。结果上限 :data:`MAX_THINKS_PER_TICK`，
+    调用方串行执行（不为每个 NPC 起线程，不并发打模型）。
+    """
+    high: list[dict] = []
+    low: list[dict] = []
+    for npc in list_for_world(world_id, alive_only=True):
+        tier = npc.get("activity_tier")
+        if tier == TIER_HIGH_ACTIVE:
+            high.append(npc)
+        elif tier == TIER_LOW_ACTIVE:
+            low.append(npc)
+    if low:
+        cursor = _THINK_ROTATION.get(world_id, 0)
+        start = cursor % len(low)
+        low = low[start:] + low[:start]
+        low = low[: (len(low) + 1) // 2]
+        # Advance by the window size, not by one: consecutive passes must
+        # cover disjoint halves, otherwise the same NPC is visited twice
+        # in a row while its neighbour never gets a turn.
+        # 按窗口大小前进而不是前进一位：连续两轮必须覆盖互不重叠的两半，
+        # 否则同一个 NPC 连着被访问、旁边的却永远轮不到。
+        _THINK_ROTATION[world_id] = cursor + max(1, len(low))
+    return (high + low)[:MAX_THINKS_PER_TICK]
+
+
+def _run_think_pass(world_id: str, *, now: float) -> tuple[set[str], list[dict]]:
+    """Run one serial think pass for a world.
+
+    为一个世界跑一轮串行思考。
+
+    Returns ``(thought_npc_ids, decision_records)``.  Each decision is
+    condensed before it goes into the tick result — the full record is
+    written to ``npc_scheduling_log`` and the memory store already.
+    返回 ``(思考过的 NPC id 集合, 决策记录列表)``。进入 tick 结果的决策
+    记录做过精简 —— 完整信息已经写进 ``npc_scheduling_log`` 与记忆库。
+    """
+    from xijian_api.stubs import npc_thinker
+
+    candidates = _select_think_candidates(world_id)
+    thought_ids: set[str] = set()
+    results: list[dict] = []
+    for candidate in candidates:
+        try:
+            decision = npc_thinker.think_once(candidate["id"], now=now)
+        except Exception as exc:  # noqa: BLE001 — one bad NPC must not stop the pass
+            _LOGGER.warning("npc think failed for %s: %s", candidate["id"], exc)
+            continue
+        thought_ids.add(candidate["id"])
+        results.append(
+            {
+                "npc_id": decision.get("npc_id"),
+                "intent": decision.get("intent"),
+                "reason": decision.get("reason"),
+                "detail": decision.get("detail"),
+                "degraded": decision.get("degraded"),
+                "applied": decision.get("applied"),
+                "clamped": decision.get("clamped"),
+                "at": decision.get("at"),
+            }
+        )
+    # Only remember the pass when it actually ran, so a budget skip does
+    # not delay the next attempt by a full interval.
+    # 只有真的跑过才记这一轮，预算跳过时不会把下一次尝试推后一整个间隔。
+    _THINK_LAST_PASS[world_id] = now
+    return thought_ids, results
 
 
 def tick_world(
@@ -791,15 +948,30 @@ def tick_world(
        is satisfied.
     4. Mark each visited NPC's ``last_think_at`` and write a
        scheduling-log entry with action ``tick``.
+    5. When the thinker is enabled (``XIJIAN_NPC_THINK``), hand up to
+       :data:`MAX_THINKS_PER_TICK` NPCs to
+       :mod:`xijian_api.stubs.npc_thinker` — serially, in this thread —
+       and let each one write its own ``action="think"`` log row and
+       ``last_think_at``.
 
-    The function is *pure-ish* — it does not spawn threads or talk
-    to the LLM.  Operators that want to do "real" NPC thinking
-    (LLM round-trip) should call this, then dispatch a separate
-    coroutine per high_active NPC.
+    The function does not spawn threads and never blocks on the LLM
+    beyond the thinker's own per-call timeout.  Every failure inside the
+    thinker is swallowed and logged, so a dead backend cannot break the
+    scheduler.
+    第 5 步在思考器开启时把最多 :data:`MAX_THINKS_PER_TICK` 个 NPC 交给
+    :mod:`xijian_api.stubs.npc_thinker`，就在本线程串行执行，各自写
+    ``action="think"`` 日志与 ``last_think_at``。函数不起线程，除了
+    思考器自己的单次超时之外不会阻塞在模型上；思考器内部的失败一律记
+    日志吞掉，后端挂掉也不会打断调度。
     """
     if _SUSPENDED:
         return {"world_id": world_id, "suspended": True, "fired": 0, "demoted": 0}
     timestamp = _now_or(now)
+    thinking, think_interval = _think_settings()
+    think_pass_due = False
+    if thinking:
+        last_pass = _THINK_LAST_PASS.get(world_id)
+        think_pass_due = last_pass is None or (timestamp - float(last_pass)) >= think_interval
     npcs_in_world = list_for_world(world_id, alive_only=True)
     if not npcs_in_world:
         return {
@@ -807,15 +979,27 @@ def tick_world(
             "fired": 0,
             "demoted": 0,
             "over_budget": False,
+            "thinks": 0,
+            "think_results": [],
         }
     world_total = _world_total_budget(world_id)
     # Per-NPC idle demotion.
     demoted = 0
+    idle_threshold = max(30.0, think_interval * 1.5) if thinking else 30.0
     for npc in npcs_in_world:
         last = npc.get("last_think_at")
-        idle_s = (timestamp - float(last)) if last is not None else 1e9
+        if last is not None:
+            idle_s = timestamp - float(last)
+        else:
+            # "Never visited" is not "idle for a long time" when the
+            # thinker runs: give the NPC its first turn before demoting.
+            # 思考器开启时「从未被访问」不等于「空闲很久」：先给它第一次
+            # 机会，再谈降档。
+            idle_s = 0.0 if thinking else 1e9
         if npc.get("activity_tier") == TIER_HIGH_ACTIVE and _should_degrade(
-            npc_idle_seconds=idle_s, queue_p99_latency_s=queue_p99_latency_s
+            npc_idle_seconds=idle_s,
+            queue_p99_latency_s=queue_p99_latency_s,
+            idle_threshold_s=idle_threshold,
         ):
             old_tier = npc["activity_tier"]
             npc["activity_tier"] = TIER_LOW_ACTIVE
@@ -853,11 +1037,24 @@ def tick_world(
                 now=timestamp,
             )
             demoted += 1
+    # Thinker pass (design §4.5) — skipped when the switch is off, the
+    # world is under budget pressure, or the last pass is too recent.
+    # 思考轮次（设计 §4.5）—— 开关关闭、世界预算超限、或上一轮太近时跳过。
+    thought_ids: set[str] = set()
+    think_results: list[dict] = []
+    if thinking and think_pass_due and not _SUSPENDED and not budget_view["over_budget"]:
+        thought_ids, think_results = _run_think_pass(world_id, now=timestamp)
     # Mark every active NPC's last_think_at — operators can read this
-    # to see "who got ticked this pass".
+    # to see "who got ticked this pass".  NPCs that actually thought
+    # already wrote their own (later) timestamp.
+    # 标记本轮访问过的活跃 NPC 的 last_think_at。真正思考过的 NPC 已经
+    # 写了自己的时间戳，这里跳过，避免把更早的时间盖上去。
     fired = 0
     for npc in list_for_world(world_id, alive_only=True):
         if npc.get("activity_tier") in (TIER_HIGH_ACTIVE, TIER_LOW_ACTIVE):
+            if npc["id"] in thought_ids:
+                fired += 1
+                continue
             npc["last_think_at"] = timestamp
             _append_log(
                 npc_id=npc["id"],
@@ -876,6 +1073,8 @@ def tick_world(
         "demoted": demoted,
         "over_budget": budget_view["over_budget"],
         "budget_view": compute_world_budget(world_id),
+        "thinks": len(think_results),
+        "think_results": think_results,
     }
 
 
@@ -1254,13 +1453,18 @@ def seed_default() -> None:
 
 
 def reset_for_testing() -> None:
-    """Wipe in-memory state and stop the tick thread."""
+    """Wipe in-memory state and stop the tick thread.
+
+    清空内存状态并停止 tick 线程（含思考器的轮次游标与节流时间）。
+    """
     global _SUSPENDED
     stop_tick()
     with _TICK_LOCK:
         global _TICK_GENERATION
         _TICK_GENERATION += 1
     _SUSPENDED = False
+    _THINK_LAST_PASS.clear()
+    _THINK_ROTATION.clear()
     state.npcs.clear()
     state.npc_scheduling_log.clear()
 
@@ -1292,7 +1496,7 @@ __all__ = [
     # Budget / summary
     "compute_world_budget", "compute_world_summary",
     # Scheduling
-    "tick_world", "tick_all",
+    "tick_world", "tick_all", "MAX_THINKS_PER_TICK",
     "start_tick", "stop_tick", "tick_status",
     # Overload cross-link
     "install_overload_handler", "resume_from_overload",
