@@ -32,6 +32,8 @@ export const endpoints = {
   worldEventsSummary: (id) => request(`/v1/xijian/worlds/${enc(id)}/events/summary`),
   worldEventCategories: (id) => request(`/v1/xijian/worlds/${enc(id)}/event-categories`),
   worldDirector: (id) => request(`/v1/xijian/worlds/${enc(id)}/director`),
+  runWorldDirector: (id) =>
+    request(`/v1/xijian/worlds/${enc(id)}/director/run`, { method: "POST" }),
 
   // 记忆：搜索 / 新建 / 修改 / 配置 / 整合 / 遗忘
   memorySearch: (body) => request("/v1/xijian/memory/search", { method: "POST", body: json(body) }),

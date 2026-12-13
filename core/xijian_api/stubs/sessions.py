@@ -96,15 +96,39 @@ def _build_message(session_id: str, payload: dict, created_at: int | None = None
     xijian = payload.get("xijian")
     if isinstance(xijian, dict):
         message["xijian"] = xijian
+    attachments = payload.get("attachments")
+    if isinstance(attachments, list):
+        cleaned = [item for item in attachments if isinstance(item, dict)]
+        if cleaned:
+            message["attachments"] = cleaned
     return message
+
+
+def find_by_character(character_id: str | None) -> dict | None:
+    """Return the single session belonging to ``character_id``, if any.
+
+    一个角色只有一个会话：返回该角色已有的会话（按更新时间取最近一条）。
+    """
+    if not character_id:
+        return None
+    matches = [
+        item for item in state.sessions.values()
+        if item.get("character_id") == character_id
+    ]
+    if not matches:
+        return None
+    return max(matches, key=lambda item: float(item.get("updated_at") or 0))
 
 
 def create(payload: dict | None = None) -> dict:
     """Create a new session record.
 
-    创建新的会话记录。
+    创建新的会话记录。角色已有一个会话时直接复用它，保证一个角色只对应一个会话。
     """
     data = payload or {}
+    existing = find_by_character(data.get("character_id"))
+    if existing is not None:
+        return existing
     session_id = gen_session_id()
     record = {
         "id": session_id,

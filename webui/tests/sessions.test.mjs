@@ -154,7 +154,7 @@ test("app.js migrates local conversations once and renames the storage key", () 
 
 test("app.js writes messages to the server after the stream ends, not per delta", () => {
   assert.match(APP_SOURCE, /await flushConversation\(conversation\)/);
-  assert.match(APP_SOURCE, /api\.appendMessage\(sessionID, message\.role, message\.content/);
+  assert.match(APP_SOURCE, /api\.appendMessage\(\s*sessionID,\s*message\.role,\s*message\.content/s);
 
   const deltaStart = APP_SOURCE.indexOf("onDelta: (delta) =>");
   assert.ok(deltaStart >= 0, "onDelta callback missing");

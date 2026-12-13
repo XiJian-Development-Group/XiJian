@@ -11,7 +11,7 @@ function backgroundURL(url) {
 }
 
 /** 一条消息节点。role 为 user / assistant。 */
-export function messageNode(role, text, character, ctx) {
+export function messageNode(role, text, character, ctx, attachments = []) {
   const template = document.querySelector("#messageTemplate");
   let node;
   if (template?.content?.firstElementChild) {
@@ -29,6 +29,8 @@ export function messageNode(role, text, character, ctx) {
   const body = node.querySelector(".bubble-text");
   // markdown.js 自己转义，唯一允许写 innerHTML 的地方。
   body.innerHTML = renderMarkdown(text ?? "");
+  const files = Array.isArray(attachments) ? attachments.filter(Boolean) : [];
+  if (files.length > 0) body.append(attachmentList(files));
 
   if (role === "user") {
     avatar.textContent = "我";
@@ -40,6 +42,51 @@ export function messageNode(role, text, character, ctx) {
     else avatar.textContent = character ? String(ctx.characterName(character)).slice(0, 1) : "隙";
   }
   return node;
+}
+
+/** 附件列表：图片直接显示缩略图，其他文件显示可下载的条目。 */
+function attachmentList(files) {
+  const wrap = el("div", { class: "message-attachments" });
+  for (const file of files) {
+    const name = file.filename || file.name || "附件";
+    const url = file.url || (file.id ? `/v1/files/${encodeURIComponent(file.id)}/content` : "");
+    const type = String(file.content_type || file.mime || "");
+    if (type.startsWith("image/") && url) {
+      wrap.append(
+        el("a", {
+          class: "message-attachment-image",
+          href: url,
+          target: "_blank",
+          rel: "noreferrer",
+          title: name,
+        }, el("img", { src: url, alt: name, loading: "lazy" })),
+      );
+      continue;
+    }
+    wrap.append(
+      el(
+        "a",
+        {
+          class: "message-attachment-file",
+          href: url || undefined,
+          target: url ? "_blank" : undefined,
+          rel: "noreferrer",
+          download: url ? name : undefined,
+        },
+        el("span", { class: "message-attachment-name", text: name }),
+        el("span", { class: "message-attachment-size", text: file.size ? formatSize(file.size) : "" }),
+      ),
+    );
+  }
+  return wrap;
+}
+
+function formatSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function conversationOf(ctx) {
@@ -66,7 +113,13 @@ export function renderThread(root, ctx) {
 
   const character = ctx.characterByID?.(conversation.characterID) ?? null;
   for (const message of messages) {
-    const node = messageNode(message.role, message.content, character, ctx);
+    const node = messageNode(
+      message.role,
+      message.content,
+      character,
+      ctx,
+      message.attachments,
+    );
     if (message.unsynced) node.querySelector(".bubble").append(unsyncedBadge());
     thread.append(node);
   }

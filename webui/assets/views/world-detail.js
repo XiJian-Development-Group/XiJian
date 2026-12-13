@@ -209,17 +209,122 @@ async function refresh(panel, ctx) {
 // ---------------------------------------------------------------- 概览
 
 async function renderOverview(panel, id, world, ctx) {
+  const envGrid = stateGrid([
+    ["天气", world.environment?.weather],
+    ["时刻", ctx.format.clock(world.environment?.time_of_day)],
+    ["光照", world.environment?.light_level],
+    ["环境音", world.environment?.ambient_audio],
+    ["NPC", world.npc_count ?? 0],
+    ["更新", ctx.format.time(world.last_active_at ?? world.updated_at)],
+  ]);
+  panel.append(groupTitle("环境"), envGrid);
+
+  // 世界速度：倍率 = 现实 1 秒推进多少世界秒。60 表示 1 秒走 1 分钟。
+  const speedSelect = el("select", { class: "model-select" });
+  for (const [value, label] of [
+    [1, "1×（现实时间）"],
+    [10, "10×（1 秒 = 10 秒）"],
+    [60, "60×（1 秒 = 1 分钟）"],
+    [300, "300×（1 秒 = 5 分钟）"],
+  ]) {
+    speedSelect.append(el("option", { value, text: label }));
+  }
+  const currentScale = Number(world.environment?.time_scale) || 60;
+  speedSelect.value = String([1, 10, 60, 300].includes(currentScale) ? currentScale : 60);
+  speedSelect.addEventListener("change", async () => {
+    const next = Number(speedSelect.value);
+    try {
+      await api.patchWorldEnvironment(id, { time_scale: next });
+      ctx.toast(`世界速度已改为 ${next}×`);
+      await refresh(panel, ctx);
+    } catch (error) {
+      ctx.toast(`改速度失败：${errorMessage(error)}`, "error");
+    }
+  });
   panel.append(
-    groupTitle("环境"),
-    stateGrid([
-      ["天气", world.environment?.weather],
-      ["时刻", ctx.format.clock(world.environment?.time_of_day)],
-      ["光照", world.environment?.light_level],
-      ["环境音", world.environment?.ambient_audio],
-      ["NPC", world.npc_count ?? 0],
-      ["更新", ctx.format.time(world.last_active_at ?? world.updated_at)],
-    ]),
+    el(
+      "div",
+      { class: "filter-bar" },
+      el("span", { class: "list-row-sub", text: "世界速度" }),
+      speedSelect,
+      el("span", { class: "list-row-sub", text: "60× 时现实 1 秒走世界 1 分钟" }),
+    ),
   );
+
+  // AI 导演：把「有没有在介入」摆在概览页，而不是藏在标签页里。
+  const directorBrief = el("div", { class: "card" });
+  panel.append(groupTitle("AI 导演"), directorBrief);
+  const paintDirector = async () => {
+    let director;
+    try {
+      director = await endpoints.worldDirector(id);
+    } catch (error) {
+      clear(directorBrief);
+      directorBrief.append(emptyNote(`导演状态读不出来：${errorMessage(error)}`));
+      return;
+    }
+    const history = asList(director.history);
+    const last = history[0];
+    const applied = last?.applied && typeof last.applied === "object"
+      ? Object.keys(last.applied).join("、")
+      : "";
+    const status = director.scheduler?.running ? "调度器运行中" : "调度器未运行";
+    const recent = last
+      ? `最近一次 ${ctx.format.time(last.at)}${applied ? `，应用了 ${applied}` : ""}`
+      : "还没有跑过";
+    clear(directorBrief);
+    directorBrief.append(
+      el("p", { class: "prose", text: `${status}；${recent}。` }),
+      el("button", {
+        class: "button",
+        type: "button",
+        text: "现在让导演决定一次",
+        onClick: async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            const result = await endpoints.runWorldDirector(id);
+            const keys = Object.keys(result?.applied ?? {}).join("、");
+            ctx.toast(keys ? `导演已应用：${keys}` : "导演跑完，本轮没有改动");
+            await paintDirector();
+          } catch (error) {
+            ctx.toast(`导演调用失败：${errorMessage(error)}`, "error");
+          } finally {
+            button.disabled = false;
+          }
+        },
+      }),
+    );
+  };
+  await paintDirector();
+
+  // 世界在跑，面板也要自己动；不在当前页面时停掉，避免定时器泄漏。
+  const timer = setInterval(async () => {
+    if (!panel.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    try {
+      const next = await api.worldState(id);
+      const env = next.environment ?? {};
+      const values = [
+        env.weather,
+        ctx.format.clock(env.time_of_day),
+        env.light_level,
+        env.ambient_audio,
+        next.npc_count ?? 0,
+        ctx.format.time(next.last_active_at ?? next.updated_at),
+      ];
+      envGrid.querySelectorAll(".state-cell .v").forEach((node, index) => {
+        if (values[index] !== undefined) node.textContent = String(values[index] ?? "—");
+      });
+    } catch {
+      /* 面板刷新失败不打断阅读 */
+    }
+  }, 5000);
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", () => clearInterval(timer), { once: true });
+  }
 
   const compute = world.compute_config ?? {};
   const computeCells = Object.entries(compute).filter(([, value]) => typeof value !== "object");

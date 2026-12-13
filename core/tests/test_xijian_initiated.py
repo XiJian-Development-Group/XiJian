@@ -202,6 +202,22 @@ class TestScan:
         mine = [a for a in created if a["character_id"] == character]
         assert mine and mine[0]["kind"] == cia_stub.KIND_VOICE_CALL
 
+    def test_scan_generates_message_from_model(self, monkeypatch, character):
+        """主动消息正文来自模型，而不是固定模板。"""
+        monkeypatch.setenv("XIJIAN_INITIATED_LLM", "1")
+        monkeypatch.setattr(cia_stub, "_MAX_LLM_PER_SCAN", 100)
+        seen: list[dict] = []
+
+        def complete(messages):
+            seen.extend(messages)
+            return "「外面下雨了，记得带伞。」"
+
+        created = cia_stub.scan_for_actions(now=3000.0, complete=complete)
+        mine = [a for a in created if a["character_id"] == character]
+        assert mine, "eligible character should get an action"
+        assert mine[0]["payload"]["message"] == "外面下雨了，记得带伞。"
+        assert any("Proactive Char" in m["content"] for m in seen)
+
 
 # ---------------------------------------------------------------------------
 # Respond — AC-2 (declined → "理解" 记忆回写)

@@ -13,9 +13,9 @@ sat at 12:00 forever.  This module gives every world a real clock:
   时钟状态落在 ``world_environment`` 行上的 ``day`` / ``season`` /
   ``time_scale`` / ``last_clock_tick_at`` / ``paused``。
 * Each tick advances ``time_of_day`` by
-  ``elapsed_seconds / 60 / time_scale`` world minutes; crossing 1440
+  ``elapsed_seconds * time_scale / 60`` world minutes; crossing 1440
   bumps ``day`` and rolls the season every 30 days.
-  每次 tick 按 ``elapsed_seconds / 60 / time_scale`` 世界分钟推进
+  每次 tick 按 ``elapsed_seconds * time_scale / 60`` 世界分钟推进
   ``time_of_day``；越过 1440 则 ``day`` 加一，季节每 30 天轮换。
 * ``paused`` worlds and worlds that are not ``is_active`` do not
   advance, but their ``last_clock_tick_at`` is still refreshed so a
@@ -27,7 +27,7 @@ Scheduler contract (same three pieces as the other background threads):
 scheduler 契约（与其它后台线程相同的三件套）：
 
 * ``XIJIAN_WORLD_CLOCK=0`` disables the thread (the test suite sets it).
-* ``XIJIAN_WORLD_CLOCK_SECONDS`` overrides the 60 s interval.
+* ``XIJIAN_WORLD_CLOCK_SECONDS`` overrides the 5 s interval.
 * ``start()`` / ``stop()`` / ``status()``; ``seed_default()`` is the
   idempotent entry point called by ``stubs.seed_all``.
 """
@@ -51,7 +51,7 @@ _LOGGER = logging.getLogger("xijian_api.world_clock")
 #: 环境变量开关与间隔参数。
 ENV_FLAG = "XIJIAN_WORLD_CLOCK"
 INTERVAL_ENV = "XIJIAN_WORLD_CLOCK_SECONDS"
-DEFAULT_INTERVAL_SECONDS = 60
+DEFAULT_INTERVAL_SECONDS = 5
 
 #: Minutes in one logical day.
 #: 一个逻辑日的分钟数。
@@ -111,7 +111,7 @@ def tick_world(world_id: str, *, now: float | None = None) -> dict[str, Any] | N
                 last_ts = timestamp
             elapsed_seconds = timestamp - last_ts
             if elapsed_seconds > 0:
-                elapsed_minutes = elapsed_seconds / 60.0 / _time_scale(record)
+                elapsed_minutes = elapsed_seconds * _time_scale(record) / 60.0
                 if elapsed_minutes > 0:
                     day = int(record.get("day") or world_environment.DEFAULT_DAY)
                     # ``time_of_day`` stays an integer minute so the WebUI

@@ -86,6 +86,10 @@ def create_session():
                 code=f"invalid_{key}",
                 param=key,
             )
+    existing = sessions_stub.find_by_character(payload.get("character_id"))
+    if existing is not None:
+        # 一个角色只有一个会话：重复创建时返回已有会话，不产生第二份。
+        return jsonify(existing), 200
     return jsonify(sessions_stub.create(payload)), 201
 
 

@@ -65,6 +65,7 @@ os.environ.setdefault("XIJIAN_SCENE_GENERATION", "0")
 # The A7 proactive-contact scan thread — same posture as the others.
 # (A7 主动发起扫描线程 —— 与其他后台线程同姿态，默认关闭。)
 os.environ.setdefault("XIJIAN_INITIATED_TICK", "0")
+os.environ.setdefault("XIJIAN_INITIATED_LLM", "0")
 
 # The A4 world director — it calls the chat backend on every tick, so tests
 # must never let it autostart (关闭，测试里由用例自己 start/run_once).

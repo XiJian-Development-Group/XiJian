@@ -83,6 +83,9 @@
           <span class="topbar-sub" id="characterSub"></span>
         </div>
         <div class="topbar-actions">
+          <button type="button" class="icon-button" id="callButton" title="视频通话" aria-label="视频通话">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="5" width="9.4" height="10" rx="2"/><path d="M12.2 8.4 17 6.4v7.2l-4.8-2z"/></svg>
+          </button>
           <label class="visually-hidden" for="modelSelect">模型</label>
           <select id="modelSelect" class="model-select"></select>
         </div>
@@ -109,9 +112,14 @@
       </div>
 
       <form class="composer" id="composer">
+        <div class="composer-attachments" id="composerAttachments" hidden></div>
         <div class="composer-box">
           <textarea id="input" rows="1" placeholder="说点什么…" aria-label="消息"></textarea>
           <div class="composer-actions">
+            <button type="button" class="icon-button" id="attachButton" title="上传文件" aria-label="上传文件">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10.6 4.2 5.4 9.4a3.3 3.3 0 0 0 4.7 4.7l5.2-5.2a2.2 2.2 0 0 0-3.1-3.1L7 11a1.1 1.1 0 0 0 1.6 1.6l4.6-4.6"/></svg>
+            </button>
+            <input type="file" id="attachInput" multiple hidden>
             <button type="button" class="icon-button" id="stopButton" title="停止生成" aria-label="停止生成" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.6"/></svg>
             </button>

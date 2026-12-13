@@ -93,6 +93,11 @@ public final class Installer {
     public var log: (String) -> Void
     /// (进度 0…1, 当前步骤)
     public var progress: (Double, InstallStage) -> Void
+    /// 1 表示第一次安装，2 表示失败后的自动重试。
+    public private(set) var attempt = 1
+    /// Core 启动等待上限。首装要迁移数据、释放 61 MB 的程序，
+    /// 20 秒不够，会把一次正常安装误判成失败并触发整轮重试。
+    public static let coreStartTimeout: TimeInterval = 90
 
     public init(
         paths: InstallPaths,
@@ -125,32 +130,56 @@ public final class Installer {
             guard fileManager.fileExists(atPath: url.path) else {
                 throw InstallerError.missingPayload(relative)
             }
+            log("校验通过：\(relative)")
         }
     }
 
     // MARK: - 安装
 
-    /// 失败后自动重试一次；两次都失败则抛最后一次的错误。
+    /// 失败后的处理：
+    /// - 文件已经写好、只是 Core 没起来：只重新注册 launchd 并等待，
+    ///   不重装前面的步骤，界面也不会从第 1 步重来。
+    /// - 其它错误（缺文件、写盘失败）：重试没有意义，直接抛出。
     public func installWithRetry() throws {
-        var lastError: Error?
-        for attempt in 1...2 {
-            do {
-                log(attempt == 1 ? "开始安装" : "第一次安装失败，重试一次")
-                try install()
-                return
-            } catch {
-                lastError = error
-                log("第 \(attempt) 次安装失败：\(error.localizedDescription)")
-                if attempt == 1 { Thread.sleep(forTimeInterval: 1.0) }
-            }
+        self.attempt = 1
+        log("开始安装（第 1 次）")
+        do {
+            try install()
+            return
+        } catch {
+            log("第 1 次安装失败：\(error.localizedDescription)")
+            guard isRetryable(error) else { throw error }
         }
-        throw lastError ?? InstallerError.verificationFailed("未知错误")
+
+        // 只重试启动阶段；文件已经写好了，不再从第 1 步复制一遍。
+        self.attempt = 2
+        log("开始重试（第 2 次）：只重新注册 Core 并等待它响应")
+        Thread.sleep(forTimeInterval: 1.0)
+        progress(InstallStage.start.startFraction, .start)
+        do {
+            let coreStarted = Launchd.bootstrap(plist: paths.corePlist, useLaunchctl: useLaunchctl)
+            log(coreStarted ? "launchd 已接受 Core（重试）" : "launchd 仍未接受 Core（重试）")
+            let agentStarted = Launchd.bootstrap(plist: paths.agentPlist, useLaunchctl: useLaunchctl)
+            if !agentStarted { log("注意：launchd 仍未接受 Agent（重试）") }
+            try waitForCore()
+            progress(InstallStage.done.startFraction, .done)
+            log("安装完成（重试启动成功）")
+        } catch {
+            log("重试启动仍失败：\(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    /// 只有等待 Core 响应超时才值得重试；其它失败重试只会让用户看两遍同样的错误。
+    func isRetryable(_ error: Error) -> Bool {
+        if case InstallerError.verificationFailed = error { return true }
+        return false
     }
 
     public func install() throws {
         let fileManager = FileManager.default
         progress(InstallStage.validate.startFraction, .validate)
-        log("校验安装包")
+        log("校验安装包：\(payload.path)")
         try validatePayload()
 
         let hadPreviousInstall = fileManager.fileExists(atPath: paths.coreBinary.path)
@@ -161,6 +190,7 @@ public final class Installer {
         for directory in [paths.support, paths.core, paths.tmp, paths.logs, paths.launchAgents, paths.applications, paths.binDirectory] {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
+        log("目录已就绪：\(paths.core.path)")
 
         progress(InstallStage.backup.startFraction, .backup)
         let backup = try backupProgramFiles()
@@ -168,7 +198,7 @@ public final class Installer {
 
         do {
             progress(InstallStage.copyCore.startFraction, .copyCore)
-            log("复制 Core（约 \(payloadSizeMB()) MB）")
+            log("复制 Core（约 \(payloadSizeMB()) MB）到 \(paths.core.path)")
             try copyProgramFiles()
             progress(InstallStage.apps.startFraction, .apps)
             log("安装 Agent 与快捷入口")
@@ -186,8 +216,10 @@ public final class Installer {
 
         if useLaunchctl {
             progress(InstallStage.start.startFraction, .start)
-            log("向 launchd 注册并启动")
+            log("向 launchd 注册 Core：\(paths.corePlist.path)")
             let coreStarted = Launchd.bootstrap(plist: paths.corePlist, useLaunchctl: true)
+            log(coreStarted ? "launchd 已接受 Core" : "launchd 没有接受 Core，继续等待它自己启动")
+            log("向 launchd 注册 Agent：\(paths.agentPlist.path)")
             let agentStarted = Launchd.bootstrap(plist: paths.agentPlist, useLaunchctl: true)
             if !coreStarted { log("注意：launchd 没有接受 Core，稍后查看 \(paths.logs.path)") }
             if !agentStarted { log("注意：launchd 没有接受 Agent") }
@@ -226,6 +258,7 @@ public final class Installer {
         for name in existing {
             let source = paths.core.appendingPathComponent(name)
             let destination = directory.appendingPathComponent(name)
+            log("备份 \(source.path) → \(destination.path)")
             try fileManager.moveItem(at: source, to: destination)
         }
         return directory
@@ -257,12 +290,13 @@ public final class Installer {
             // 复制是大头，按文件把 0.20→0.62 这一段填满，日志也逐个写。
             let fraction = 0.20 + 0.42 * Double(index) / Double(max(1, names.count))
             progress(fraction, .copyCore)
-            log("复制 \(name)")
             let source = payload.appendingPathComponent("core/\(name)")
             let destination = paths.core.appendingPathComponent(name)
+            log("复制 \(source.path) → \(destination.path)")
             try? fileManager.removeItem(at: destination)
             // ditto 处理大量小文件比 FileManager 逐个复制快得多。
             if Shell.ditto(source, destination) { continue }
+            log("ditto 复制失败，改用 FileManager 逐个复制：\(name)")
             do {
                 try fileManager.copyItem(at: source, to: destination)
             } catch {
@@ -281,11 +315,13 @@ public final class Installer {
         for (index, pair) in pairs.enumerated() {
             let (source, destination) = pair
             progress(0.62 + 0.10 * Double(index) / Double(max(1, pairs.count)), .apps)
-            log("安装 \(destination.lastPathComponent)")
+            let sourceURL = payload.appendingPathComponent(source)
+            log("安装 \(sourceURL.path) → \(destination.path)")
             try? fileManager.removeItem(at: destination)
-            if Shell.ditto(payload.appendingPathComponent(source), destination) { continue }
+            if Shell.ditto(sourceURL, destination) { continue }
+            log("ditto 复制失败，改用 FileManager 逐个复制：\(source)")
             do {
-                try fileManager.copyItem(at: payload.appendingPathComponent(source), to: destination)
+                try fileManager.copyItem(at: sourceURL, to: destination)
             } catch {
                 throw InstallerError.copyFailed(destination.path, error)
             }
@@ -300,16 +336,20 @@ public final class Installer {
         """
         try script.write(to: paths.cliShim, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: paths.cliShim.path)
+        log("写入命令行入口：\(paths.cliShim.path)")
     }
 
     func writePlists() throws {
         try Launchd.corePlist(paths: paths).write(to: paths.corePlist, atomically: true, encoding: .utf8)
+        log("写入 launchd 配置：\(paths.corePlist.path)")
         try Launchd.agentPlist(paths: paths).write(to: paths.agentPlist, atomically: true, encoding: .utf8)
+        log("写入 launchd 配置：\(paths.agentPlist.path)")
     }
 
-    func waitForCore(timeout: TimeInterval = 20) throws {
+    func waitForCore(timeout: TimeInterval = Installer.coreStartTimeout) throws {
         let deadline = Date().addingTimeInterval(timeout)
         var lastLogged = -1
+        log("等待 Core 在 \(paths.coreDiscovery.path) 写出端口并响应（上限 \(Int(timeout)) 秒）")
         while Date() < deadline {
             if let port = corePortFromDiscovery(), Shell.healthCheck(port: port) {
                 log("Core 已在端口 \(port) 响应")
@@ -318,24 +358,32 @@ public final class Installer {
             let elapsed = Int(Date().timeIntervalSince(deadline.addingTimeInterval(-timeout)))
             if elapsed != lastLogged {
                 lastLogged = elapsed
-                log("等待 Core 启动… \(elapsed) 秒")
+                // 每 5 秒写一行，既不刷屏，又能在日志里看到卡了多久。
+                if elapsed == 0 || elapsed % 5 == 0 {
+                    log("等待 Core 启动… \(elapsed)/\(Int(timeout)) 秒")
+                }
                 progress(0.84 + min(0.15, 0.15 * Double(elapsed) / timeout), .start)
             }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        throw InstallerError.verificationFailed("Core 在 \(Int(timeout)) 秒内没有响应，查看 \(paths.logs.appendingPathComponent("core.log").path)")
+        throw InstallerError.verificationFailed(
+            "Core 在 \(Int(timeout)) 秒内没有响应；查看 \(paths.logs.appendingPathComponent("core.log").path) 和 \(paths.coreDiscovery.path)"
+        )
     }
 
     // MARK: - 停止与卸载
 
     func stopServices() throws {
-        _ = Launchd.bootout(label: Launchd.coreLabel, useLaunchctl: useLaunchctl)
-        _ = Launchd.bootout(label: Launchd.agentLabel, useLaunchctl: useLaunchctl)
+        let coreOut = Launchd.bootout(label: Launchd.coreLabel, useLaunchctl: useLaunchctl)
+        let agentOut = Launchd.bootout(label: Launchd.agentLabel, useLaunchctl: useLaunchctl)
+        log("launchd bootout：Core \(coreOut ? "成功" : "未加载或无变化")，Agent \(agentOut ? "成功" : "未加载或无变化")")
         if let pid = pidFromDiscovery(paths.coreDiscovery) {
+            log("结束旧 Core 进程：pid \(pid)")
             kill(pid, SIGTERM)
             Thread.sleep(forTimeInterval: 0.5)
         }
         if let pid = pidFromDiscovery(paths.agentDiscovery) {
+            log("结束旧 Agent 进程：pid \(pid)")
             kill(pid, SIGTERM)
             Thread.sleep(forTimeInterval: 0.3)
         }

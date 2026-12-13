@@ -49,6 +49,18 @@ async function requestText(path, options = {}) {
 
 export const api = {
   ping: () => request("/v1/xijian/web/ping"),
+  uploadFile: async (file, purpose = "user_data") => {
+    const form = new FormData();
+    form.append("file", file, file.name || "upload.bin");
+    form.append("purpose", purpose);
+    const response = await fetch("/v1/files", {
+      method: "POST",
+      credentials: "same-origin",
+      body: form,
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    return response.json();
+  },
   models: () => request("/v1/models"),
   backends: {
     list: () => request("/v1/xijian/backends"),
@@ -104,15 +116,46 @@ export const api = {
   },
   characters: () => request("/v1/xijian/characters?limit=100"),
   character: (id) => request(`/v1/xijian/characters/${encodeURIComponent(id)}`),
+  voiceCalls: {
+    create: (characterId, body = {}) =>
+      request("/v1/xijian/voice-calls", {
+        method: "POST",
+        body: JSON.stringify({ character_id: characterId, ...body }),
+      }),
+    accept: (id) =>
+      request(`/v1/xijian/voice-calls/${encodeURIComponent(id)}/accept`, {
+        method: "POST",
+      }),
+    end: (id) =>
+      request(`/v1/xijian/voice-calls/${encodeURIComponent(id)}/end`, {
+        method: "POST",
+      }),
+    reject: (id) =>
+      request(`/v1/xijian/voice-calls/${encodeURIComponent(id)}/reject`, {
+        method: "POST",
+      }),
+    speech: (id, body) =>
+      request(`/v1/xijian/voice-calls/${encodeURIComponent(id)}/speech`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    events: (id, limit = 100) =>
+      request(`/v1/xijian/voice-calls/${encodeURIComponent(id)}/events?limit=${limit}`),
+  },
   createSession: (title, extra = {}) =>
     request("/v1/xijian/sessions", {
       method: "POST",
       body: JSON.stringify({ title, ...extra }),
     }),
-  appendMessage: (sessionID, role, content, xijian = null) =>
+  appendMessage: (sessionID, role, content, xijian = null, attachments = null) =>
     request(`/v1/xijian/sessions/${encodeURIComponent(sessionID)}/messages`, {
       method: "POST",
-      body: JSON.stringify(xijian ? { role, content, xijian } : { role, content }),
+      body: JSON.stringify({
+        role,
+        content,
+        ...(xijian ? { xijian } : {}),
+        ...(attachments?.length ? { attachments } : {}),
+      }),
     }),
   // 会话列表：query 支持 character_id / world_id / limit / order / after / before。
   listSessions: (query = {}) => {
@@ -311,6 +354,11 @@ export const api = {
     request(`/v1/xijian/characters/${encodeURIComponent(id)}/state/behavior`),
   worldEnvironment: (id) =>
     request(`/v1/xijian/worlds/${encodeURIComponent(id)}/environment`),
+  patchWorldEnvironment: (id, body) =>
+    request(`/v1/xijian/worlds/${encodeURIComponent(id)}/environment`, {
+      method: "PATCH",
+      body: JSON.stringify(body ?? {}),
+    }),
 
   // 说话方式：对话风格参考（设计 §5.4）。Core 没有这些路由时返回 404。
   characterDialogueStyle: (id) =>
@@ -369,11 +417,49 @@ export async function speechAudio({ input, voice = "default", responseFormat = "
  * 流式对话。逐块把增量文本交给 onDelta；返回完整文本。
  * 中止通过 AbortController 触发，随后调用方应调用 api.abort。
  */
+function attachmentURL(attachment) {
+  if (attachment?.url) return attachment.url;
+  if (attachment?.id) return `/v1/files/${encodeURIComponent(attachment.id)}/content`;
+  return "";
+}
+
+/** 把消息正文与附件拼成 OAI content：有图片就发多模态片段。 */
+function chatContent(content, attachments) {
+  const list = Array.isArray(attachments) ? attachments.filter(Boolean) : [];
+  if (list.length === 0) return content ?? "";
+  let text = String(content ?? "").trim();
+  const images = [];
+  for (const attachment of list) {
+    const name = attachment.filename || attachment.name || "附件";
+    if (attachment.text_excerpt) {
+      text += `\n\n[附件 ${name} 的文本]\n${attachment.text_excerpt}`;
+      continue;
+    }
+    const contentType = String(attachment.content_type || attachment.mime || "");
+    if (contentType.startsWith("image/")) {
+      const url = attachmentURL(attachment);
+      if (url) {
+        const absolute = typeof location !== "undefined" ? new URL(url, location.origin).href : url;
+        images.push(absolute);
+      }
+      continue;
+    }
+    text += `\n[附件：${name}]`;
+  }
+  if (images.length === 0) return text || "（附件）";
+  const parts = [{ type: "text", text: text || "看看这个。" }];
+  for (const url of images) parts.push({ type: "image_url", image_url: { url } });
+  return parts;
+}
+
 export async function streamChat({ model, messages, characterID, signal, onDelta }) {
   const requestID = crypto.randomUUID();
   const body = {
     model,
-    messages: messages.map(({ role, content }) => ({ role, content })),
+    messages: messages.map(({ role, content, attachments }) => ({
+      role,
+      content: chatContent(content, attachments),
+    })),
     temperature: 0.7,
     max_tokens: 2048,
     stream: true,

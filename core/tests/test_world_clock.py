@@ -61,44 +61,42 @@ def test_tick_advances_time_by_elapsed_minutes(world):
     assert summary["day"] == 1
 
 
-def test_time_scale_slows_the_clock(world):
-    _seed_clock(world, time_scale=60.0)
+def test_time_scale_accelerates_the_clock(world):
+    _seed_clock(world, time_scale=2.0)
     world_clock.tick_world(world, now=1000.0 + 3600.0)
     record = world_environment.get(world)
-    # 现实 1 小时 = 世界 1 分钟（time_scale=60）。
-    assert record["time_of_day"] == pytest.approx(721.0)
+    # 倍率 2：现实 3600 秒 = 世界 120 分钟。
+    assert record["time_of_day"] == pytest.approx(840.0)
 
 
 def test_time_scale_from_patch_environment(world):
-    _seed_clock(world, time_scale=60.0)
-    world_environment.patch_environment(world, {"time_scale": 120.0})
-    world_clock.tick_world(world, now=1000.0 + 3600.0)
+    _seed_clock(world, time_scale=1.0)
+    world_environment.patch_environment(world, {"time_scale": 2.0})
+    world_clock.tick_world(world, now=1000.0 + 60.0)
     record = world_environment.get(world)
-    # 3600 秒 / 60 / 120 = 0.5 世界分钟：整分钟不变，余量进累加字段。
-    assert record["time_of_day"] == 720
-    assert record["clock_fraction_minutes"] == pytest.approx(0.5)
+    # 60 秒 × 倍率 2 / 60 = 2 世界分钟。
+    assert record["time_of_day"] == 722
+    assert record["clock_fraction_minutes"] == pytest.approx(0.0)
 
 
 def test_sub_minute_time_accumulates_until_a_whole_minute(world):
-    _seed_clock(world, time_scale=60.0)
-    # 现实 1 小时 = 世界 1 分钟（time_scale=60）。
+    _seed_clock(world, time_scale=0.5)
+    # 60 秒 × 0.5 / 60 = 0.5 世界分钟，先记余量。
     world_clock.tick_world(world, now=1000.0 + 60.0)
     record = world_environment.get(world)
     assert record["time_of_day"] == 720
-    assert record["clock_fraction_minutes"] == pytest.approx(1.0 / 60.0)
+    assert record["clock_fraction_minutes"] == pytest.approx(0.5)
     world_clock.tick_world(world, now=1000.0 + 120.0)
-    assert world_environment.get(world)["time_of_day"] == 720
-    world_clock.tick_world(world, now=1000.0 + 3600.0)
     record = world_environment.get(world)
     assert record["time_of_day"] == 721
-    assert record["clock_fraction_minutes"] == pytest.approx(0.0, abs=1e-9)
+    assert record["clock_fraction_minutes"] == pytest.approx(0.0)
 
 
 def test_zero_time_scale_in_record_falls_back_to_default(world):
     _seed_clock(world, time_scale=0)
-    world_clock.tick_world(world, now=1000.0 + 3600.0)
-    # 非法值回退默认 60，而不是除零。
-    assert world_environment.get(world)["time_of_day"] == pytest.approx(721.0)
+    world_clock.tick_world(world, now=1000.0 + 60.0)
+    # 非法值回退默认 60：60 秒 × 60 / 60 = 60 世界分钟。
+    assert world_environment.get(world)["time_of_day"] == pytest.approx(780.0)
 
 
 def test_crossing_midnight_advances_day(world):

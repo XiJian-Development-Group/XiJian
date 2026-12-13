@@ -951,6 +951,10 @@ def default_voice_reply(call_id: str, user_text: str) -> str | None:
         for choice in response.get("choices") or []:
             content = (choice.get("message") or {}).get("content") or ""
             if content:
+                # 没有可用模型时，召回管线会把内部调试文案当成回复返回；
+                # 这种内容不能进通话字幕，交给 voice_calls 的用户可读兜底。
+                if content.startswith("[recall:") or "I checked memory for" in content:
+                    return None
                 return content
     return None
 

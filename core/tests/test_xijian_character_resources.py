@@ -145,12 +145,24 @@ def test_voice_call_reply_uses_chat_pipeline(app, client, auth_headers):
     call_id = call["id"]
     client.post(f"/v1/xijian/voice-calls/{call_id}/accept", headers=auth_headers)
 
-    # 直接走存根层（避免 TTS 后端依赖），只验证回复文本来源
-    result = vc_stub.submit_user_speech(call_id, text="你好呀", synchronous=True)
+    # 直接走存根层（避免 TTS 后端依赖），只验证回复文本来源。
+    # 让聊天存根返回一句确定的文本，避免测试环境的「无模型」调试文案。
+    from xijian_api.stubs import chat as chat_stub
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(
+        chat_stub,
+        "complete",
+        lambda *a, **k: {"choices": [{"message": {"content": "你好，我在。"}}]},
+    )
+    try:
+        result = vc_stub.submit_user_speech(call_id, text="你好呀", synchronous=True)
+    finally:
+        monkeypatch.undo()
     assert result["ok"] is True
     reply = result["reply"]
-    assert reply, "回复不能为空"
-    assert reply != vc_stub.DEFAULT_FALLBACK_REPLY, "不应再返回占位文案"
+    assert reply == "你好，我在。"
+    assert reply != vc_stub.DEFAULT_FALLBACK_REPLY
 
 
 # ---------------------------------------------------------------------------

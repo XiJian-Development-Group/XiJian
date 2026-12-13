@@ -81,7 +81,7 @@ def _broadcast(payload: dict) -> None:
     with _subs_lock:
         subs = list(_subscribers)
     for sub in subs:
-        if not sub.alive:
+        if not sub.alive or not sub.authed:
             continue
         with sub.send_lock:
             try:
@@ -184,7 +184,6 @@ def _send(ws, payload: dict) -> None:
 def ws_endpoint(ws):
     """处理单个 WebSocket 连接。"""
     sub = _Subscriber(ws)
-    _register(sub)
 
     try:
         # 解析一次客户端提供的子协议。
@@ -209,7 +208,7 @@ def ws_endpoint(ws):
             # 无子协议认证 → 短暂等待首帧
             # ``{"type": "auth", "token": "..."}`` 信封。
             try:
-                first = ws.receive(timeout=2)
+                first = ws.receive(timeout=5)
             except Exception:  # noqa: BLE001
                 first = None
             if isinstance(first, str):
@@ -229,6 +228,10 @@ def ws_endpoint(ws):
         if not sub.authed:
             _send(ws, _envelope("auth.failed", {"reason": "invalid_token"}))
             return
+
+        # 认证成功后才加入广播表：未认证的连接不能收到世界/角色事件，
+        # 也避免广播抢在 hello 前面到达，导致客户端把事件当成握手消息。
+        _register(sub)
 
         last_ping = time.time()
         # 2026-08-01: the hardcoded dev demo broadcast

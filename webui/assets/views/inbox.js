@@ -103,6 +103,9 @@ async function respond(action, response, root, ctx) {
   try {
     await api.respondInitiated(action.id, response);
     ctx.toast(response === "accepted" ? "已接受" : response === "declined" ? "已拒绝" : "已忽略");
+    if (response === "accepted" && action.kind === "voice_call") {
+      await ctx.startCall?.(action.character_id);
+    }
     await render(root, ctx);
   } catch (error) {
     ctx.toast(errorMessage(error), "error");

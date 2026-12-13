@@ -1988,3 +1988,36 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - WS 环境实时推送未做端到端验证：后端在环境值变化时广播 `world.environment.changed`，前端舞台有对应处理与 1 秒过渡，但真实浏览器 + 定时器 + WebSocket 的整条链路没有逐帧核对。
 - 窄屏点击没有逐项验证：WebUI 测试是 node 层（无真实 DOM），布局与指针交互不在覆盖范围。
 - `hnswlib` 未安装时走 numpy 暴力回退，numpy 也缺时是纯 Python；缺 hnswlib 时性能用例跳过，这两条回退路径的耗时没有基线数字。
+
+## 2026-12-13 · 安装器日志与进度修复，世界时钟、主动消息与通话补缺
+
+### 症状与根因
+
+- 安装器在第 9 步约 90% 跳回第 1 步：首次 `waitForCore` 只等 20 秒，Core 首启（数据迁移、61 MB 程序释放）超过 20 秒被判定失败，`installWithRetry` 又从头跑完整 `install()`，进度条跟着回到第 1 步。第二次因为缓存已热、启动变快才通过。
+- 安装器界面没有日志：`NSTextView` 作为 `NSScrollView.documentView` 时 frame 为零，文本写进去了但不可见；旧实现也没有把日志落盘。
+- 世界时间不动：`world_clock` 的推进公式是 `elapsed / 60 / time_scale`，默认 60 时现实 60 秒才走世界 1 分钟；时钟 tick 间隔又是 60 秒，几分钟内面板看不出变化。
+- 主动消息固定一句：`scan_for_actions` 直接写死 payload，没有调用模型。
+- 一个角色可以有多个会话：服务端 `sessions.create` 不去重，前端「新对话」每次新建。
+- 通话没有界面，且聊天管线在没有可用模型时会把 `[recall:no-hits]` 内部文案当成回复。
+
+### 改动
+
+- 安装器：Core 启动等待改为 90 秒；`installWithRetry` 只对 `verificationFailed` 重试，且只重新 `launchctl bootstrap` + 等待，不再复制文件、不再走前面的步骤。`Launchd.bootstrap` 在 bootout 后等 0.4 秒，失败再重试一次。进度回调在 GUI 里取 `max(当前, 上次)`，重试时显示「正在重试」，日志逐条写出源路径与目标路径。日志同时写 `~/Library/Logs/XiJian/installer.log`，窗口启动时回显上次日志。
+- 世界：`world_clock` 改为 `elapsed * time_scale / 60`，默认 tick 间隔 5 秒；世界概览每 5 秒自动刷新，增加速度选择与 AI 导演概览卡。
+- 主动消息：`character_initiated_actions` 组装人设、说话风格、最近五条记忆、世界时间/季节/天气，走 `chat_stub.complete`，12 秒超时，失败才退回上下文模板；每轮最多生成 3 条。
+- 会话：`sessions.find_by_character` + 路由 200 复用；前端「新对话」切到已有会话。
+- 附件：`/v1/files` 返回 `content_type`，PDF 用 pypdf 抽前 20 页文本；前端 composer 支持多文件上传、附件条、消息缩略图，图片以 OAI `image_url` 片段发给模型。
+- 通话：新增 `webui/assets/views/call.js` 与 `stage/call-stage.js`；没有 VRM 模型时用程序化贴图的卧室，有模型时加载进房间；支持本地摄像头小窗、MediaRecorder 录音、文字兜底、字幕、计时和挂断。事件读取按 `event.payload` 解包。
+
+### 验证
+
+- 安装器 `swift test` 11 passed；临时 root 上跑 `XiJianInstaller install --no-launchctl`，日志输出每个源/目标路径，status 返回 installed=true。
+- Core 全量 pytest 2798 passed / 2 skipped（第一次全量有 3 个失败：两个通话测试仍断言旧的调试文案，已改成注入确定的聊天回复；WS 首帧用例在整轮高负载下偶发收不到 2 秒内的首帧，已把服务端等待放宽到 5 秒，并补了未认证连接不接收广播的用例）。
+- WebUI `node --test` 171 passed / 1 skipped。
+- 隔离 Core 端口 18681 实测：世界时间在 `time_scale=60` 下每 5 秒推进 5 个世界分钟（730 → 735）；通话页打开后 canvas 1440×900、状态「已接通」、文字消息发送、无模型时回复降级为「我这边还没有接上对话模型，先在设置里配置一个后端吧。」，事件里没有内部召回调试文案，挂断后 overlay 关闭，无 pageerror。截图确认 3D 卧室有木地板、床、窗、台灯、书桌和地毯。
+
+### 未验证
+
+- 安装器 GUI 的日志区没有在真实窗口里截图核对；AppKit 的文本视图已补 frame，但窗口布局仍需星实际打开安装器确认。
+- 真实模型下的主动消息、真实 PDF/图片的多模态请求、真实麦克风 STT/TTS 没有跑通；当前验证的是无模型时的降级路径。
+- 安装器首次启动超过 90 秒的极端情况仍未覆盖。

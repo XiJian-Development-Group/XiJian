@@ -15,7 +15,7 @@ import { initLanguage } from "./i18n.js";
 import EN_DICTIONARY from "./locale.en.js";
 import { createStore } from "./core/store.js";
 import { createRouter, parseRoute } from "./core/router.js";
-import { el, toast } from "./core/dom.js";
+import { clear, el, toast } from "./core/dom.js";
 import { confirmSheet, openForm } from "./components/sheet.js";
 import { format } from "./core/format.js";
 import { errorMessage, isAbort } from "./core/errors.js";
@@ -30,6 +30,7 @@ import * as inboxView from "./views/inbox.js";
 import * as packsView from "./views/packs.js";
 import * as desktopView from "./views/desktop.js";
 import * as settingsView from "./views/settings.js";
+import * as callView from "./views/call.js";
 import { createStage } from "./stage/stage.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -71,6 +72,8 @@ const stage = createStage({ api });
 // 不属于界面状态的东西留在模块里。
 let abortController = null;
 let realtime = null;
+// 待发送附件：上传成功后只留服务端返回的元数据。
+let pendingAttachments = [];
 
 // ---------------------------------------------------------------------------
 // 会话：本地缓存 + 服务端同步
@@ -133,6 +136,9 @@ function serverSessionToConversation(record) {
       role: message.role,
       content: message.content,
       ...(message.xijian ? { xijian: message.xijian } : {}),
+      ...(Array.isArray(message.attachments) && message.attachments.length
+        ? { attachments: message.attachments }
+        : {}),
     })),
     // 服务端已有的消息都算已同步；syncedCount 之后的才是待上传的尾巴。
     syncedCount: messages.length,
@@ -205,6 +211,9 @@ async function migrateLocalConversations() {
           role: message.role || "user",
           content: message.content,
           ...(message.xijian ? { xijian: message.xijian } : {}),
+          ...(Array.isArray(message.attachments) && message.attachments.length
+            ? { attachments: message.attachments }
+            : {}),
         })),
     }))
     .filter((session) => session.messages.length > 0);
@@ -264,7 +273,13 @@ async function flushConversation(conversation) {
     const sessionID = await ensureServerSession(conversation);
     while (index < conversation.messages.length) {
       const message = conversation.messages[index];
-      await api.appendMessage(sessionID, message.role, message.content, message.xijian ?? null);
+      await api.appendMessage(
+        sessionID,
+        message.role,
+        message.content,
+        message.xijian ?? null,
+        message.attachments ?? null,
+      );
       message.unsynced = false;
       index += 1;
       conversation.syncedCount = index;
@@ -365,6 +380,7 @@ const ctx = {
   navigate: (target) => router.navigate(target),
   refreshRoute,
   openChat,
+  startCall,
   reloadCharacters,
   reloadModels,
   reloadAiModels,
@@ -582,11 +598,79 @@ function selectCharacter(characterID) {
 }
 
 function newConversation() {
-  createConversation(state.currentCharacterID);
+  // 一个角色只有一个会话：已经有会话就切过去，不再新建。
+  const existing = state.conversations.find(
+    (conversation) => conversation.characterID === state.currentCharacterID,
+  );
+  if (existing) {
+    state.activeConversationID = existing.id;
+  } else {
+    createConversation(state.currentCharacterID);
+  }
   navigate({ view: "chat" });
   renderChatThread();
   renderRecent();
   $("#input")?.focus();
+}
+
+function renderComposerAttachments() {
+  const box = $("#composerAttachments");
+  if (!box) return;
+  clear(box);
+  box.hidden = pendingAttachments.length === 0;
+  pendingAttachments.forEach((attachment, index) => {
+    const name = attachment.filename || "附件";
+    const chip = el(
+      "span",
+      { class: "composer-attachment" },
+      el("span", { class: "composer-attachment-name", text: name }),
+      el("button", {
+        type: "button",
+        class: "composer-attachment-remove",
+        title: "移除",
+        "aria-label": `移除 ${name}`,
+        text: "×",
+        onClick: () => {
+          pendingAttachments.splice(index, 1);
+          renderComposerAttachments();
+        },
+      }),
+    );
+    box.append(chip);
+  });
+}
+
+async function uploadPendingFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+  for (const file of files) {
+    try {
+      const record = await api.uploadFile(file);
+      pendingAttachments.push({
+        id: record.id,
+        filename: record.filename,
+        content_type: record.content_type,
+        size: record.bytes,
+        ...(record.text_excerpt ? { text_excerpt: record.text_excerpt } : {}),
+      });
+    } catch (error) {
+      toast(`上传 ${file.name} 失败：${errorMessage(error)}`, "error");
+    }
+  }
+  renderComposerAttachments();
+}
+
+async function startCall(characterId) {
+  const character = characterByID(characterId) ?? characterByID(state.currentCharacterID);
+  if (!character) {
+    toast("先选一个角色，再发起通话");
+    return;
+  }
+  try {
+    await callView.openCall(character, ctx);
+  } catch (error) {
+    toast(`通话没有打开：${errorMessage(error)}`, "error");
+  }
 }
 
 async function send() {
@@ -594,7 +678,8 @@ async function send() {
   const section = $("#view-chat");
   if (!input || !section) return;
   const text = input.value.trim();
-  if (!text || state.streaming) return;
+  const attachments = pendingAttachments.slice();
+  if ((!text && attachments.length === 0) || state.streaming) return;
 
   const model = $("#modelSelect")?.value ?? "";
   if (!model) {
@@ -610,10 +695,16 @@ async function send() {
   if (!conversation) return;
 
   // 先落用户消息，再发请求；失败时消息仍在，可以重试。
-  conversation.messages.push({ role: "user", content: text });
+  conversation.messages.push({
+    role: "user",
+    content: text,
+    ...(attachments.length ? { attachments } : {}),
+  });
   conversation.characterID = conversation.characterID ?? state.currentCharacterID;
   touchConversation(conversation);
   input.value = "";
+  pendingAttachments = [];
+  renderComposerAttachments();
   autoGrow();
   renderChatThread();
   renderRecent();
@@ -1154,6 +1245,15 @@ function bindGlobals() {
   });
 
   $("#stopButton")?.addEventListener("click", stop);
+
+  $("#callButton")?.addEventListener("click", () => startCall(state.currentCharacterID));
+
+  $("#attachButton")?.addEventListener("click", () => $("#attachInput")?.click());
+  $("#attachInput")?.addEventListener("change", async (event) => {
+    const input = event.currentTarget;
+    await uploadPendingFiles(input.files);
+    input.value = "";
+  });
 
   $("#onboardingNext")?.addEventListener("click", onboardingNext);
   $("#onboardingBack")?.addEventListener("click", () => {

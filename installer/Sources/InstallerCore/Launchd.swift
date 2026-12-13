@@ -67,9 +67,19 @@ public enum Launchd {
     public static func bootstrap(plist: URL, useLaunchctl: Bool) -> Bool {
         guard useLaunchctl else { return false }
         let domain = "gui/\(getuid())"
-        // 已加载时先摘掉，再加载新内容。
-        _ = Shell.run("/bin/launchctl", ["bootout", "\(domain)/\(label(of: plist))"])
-        let result = Shell.run("/bin/launchctl", ["bootstrap", domain, plist.path])
+        let label = label(of: plist)
+        // 已加载时先摘掉，再加载新内容。bootout 是异步的，
+        // 紧跟其后的 bootstrap 偶尔会撞上「service already loaded」；
+        // 失败后等一拍重试一次，避免第一次安装被误判成失败。
+        _ = Shell.run("/bin/launchctl", ["bootout", "\(domain)/\(label)"])
+        Thread.sleep(forTimeInterval: 0.4)
+        var result = Shell.run("/bin/launchctl", ["bootstrap", domain, plist.path])
+        if result.status != 0 {
+            Thread.sleep(forTimeInterval: 1.0)
+            _ = Shell.run("/bin/launchctl", ["bootout", "\(domain)/\(label)"])
+            Thread.sleep(forTimeInterval: 0.4)
+            result = Shell.run("/bin/launchctl", ["bootstrap", domain, plist.path])
+        }
         return result.status == 0
     }
 

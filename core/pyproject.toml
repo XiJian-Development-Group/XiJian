@@ -1,6 +1,6 @@
 [project]
 name = "xijian-api"
-version = "2.1.0"
+version = "2.1.1"
 description = "隙间 (XiJian) local Flask API server — core skeleton."
 requires-python = ">=3.11"
 dependencies = [
@@ -14,6 +14,8 @@ dependencies = [
   "py7zr>=0.21",
   # TOML 写入支持（模型加载状态持久化）
   "tomli-w>=1.0",
+  # PDF 文本提取（聊天附件）。没装时上传仍可用，只是不抽文本。
+  "pypdf>=5.0",
 ]
 
 [project.optional-dependencies]

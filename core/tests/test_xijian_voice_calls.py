@@ -263,9 +263,12 @@ class TestCallLoop:
 
     def test_reply_comes_from_chat_pipeline(self, active_call, monkeypatch):
         """未注册自定义处理器时，回复走聊天管线，而不是占位文案。"""
+        import xijian_api.app as app_module
+
         monkeypatch.setattr("xijian_api.stubs.audio.synth", lambda *a, **k: b"x")
+        monkeypatch.setattr(app_module, "default_voice_reply", lambda *a, **k: "你好，我在。")
         out = vc_stub.submit_user_speech(active_call, text="hi", synchronous=True)
-        assert out["reply"]
+        assert out["reply"] == "你好，我在。"
         assert out["reply"] != vc_stub.DEFAULT_FALLBACK_REPLY
 
     def test_fallback_when_chat_pipeline_unavailable(self, active_call, monkeypatch):

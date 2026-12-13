@@ -103,7 +103,7 @@ ALL_EVENT_KINDS: tuple[str, ...] = (
 )
 
 #: Default fallback reply when no reply handler is registered.
-DEFAULT_FALLBACK_REPLY = "（通话循环框架已就绪：请注册回复处理器以获得真实回复。）"
+DEFAULT_FALLBACK_REPLY = "我这边还没有接上对话模型，先在设置里配置一个后端吧。"
 
 
 # ---------------------------------------------------------------------------

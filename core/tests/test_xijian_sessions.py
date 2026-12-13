@@ -46,6 +46,26 @@ def test_create_session_stores_character_and_world(client, auth_headers):
     assert record["id"].startswith("sess_")
 
 
+def test_one_session_per_character(client, auth_headers):
+    """Creating a second session for the same character returns the first one.
+
+    同一个角色重复创建会话时返回已有会话，不产生第二份。
+    """
+    first = client.post(
+        "/v1/xijian/sessions",
+        json={"title": "第一次", "character_id": "char_unique"},
+        headers=auth_headers,
+    )
+    assert first.status_code == 201
+    second = client.post(
+        "/v1/xijian/sessions",
+        json={"title": "第二次", "character_id": "char_unique"},
+        headers=auth_headers,
+    )
+    assert second.status_code == 200
+    assert second.get_json()["id"] == first.get_json()["id"]
+
+
 def test_get_session_returns_messages(client, auth_headers):
     """Reading one session returns the full message list in append order.
 
@@ -87,15 +107,13 @@ def test_list_sessions_filters_by_character(client, auth_headers):
     """
     wanted = _create(client, auth_headers, title="A", character_id="char_list_a")
     _create(client, auth_headers, title="B", character_id="char_list_b")
-    _create(client, auth_headers, title="C", character_id="char_list_a")
 
     response = client.get("/v1/xijian/sessions?character_id=char_list_a", headers=auth_headers)
     assert response.status_code == 200
     body = response.get_json()
     assert body["object"] == "list"
     ids = {record["id"] for record in body["data"]}
-    assert wanted["id"] in ids
-    assert len(ids) == 2
+    assert ids == {wanted["id"]}
     assert {record["character_id"] for record in body["data"]} == {"char_list_a"}
 
 
@@ -105,10 +123,10 @@ def test_list_sessions_paginates(client, auth_headers):
     ``limit`` 切分列表，``has_more`` 反映剩余量。
     """
     for index in range(3):
-        _create(client, auth_headers, title=f"分页 {index}", character_id="char_list_page")
+        _create(client, auth_headers, title=f"分页 {index}")
 
     response = client.get(
-        "/v1/xijian/sessions?character_id=char_list_page&limit=2&order=asc",
+        "/v1/xijian/sessions?limit=2&order=asc",
         headers=auth_headers,
     )
     assert response.status_code == 200

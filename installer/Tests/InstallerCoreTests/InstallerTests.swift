@@ -178,4 +178,37 @@ final class InstallerTests: XCTestCase {
         XCTAssertEqual(InstallStage.validate.number, 1)
         XCTAssertEqual(InstallStage.done.number, InstallStage.total)
     }
+
+    func testCoreStartWaitAllowsSlowFirstLaunch() {
+        // 首装首次启动可能超过 20 秒；20 秒会误判失败并让整轮安装重来。
+        XCTAssertEqual(Installer.coreStartTimeout, 90)
+        XCTAssertEqual(installer().attempt, 1)
+    }
+
+    func testOnlyVerificationFailuresAreRetried() {
+        let inst = installer()
+        XCTAssertTrue(inst.isRetryable(InstallerError.verificationFailed("Core 没响应")))
+        XCTAssertFalse(inst.isRetryable(InstallerError.missingPayload("core/xijian-api")))
+    }
+
+    func testInstallLogsEveryWrittenPath() throws {
+        var lines: [String] = []
+        let inst = Installer(
+            paths: InstallPaths(root: root),
+            payload: payload,
+            useLaunchctl: false,
+            log: { lines.append($0) }
+        )
+        try inst.install()
+        let paths = InstallPaths(root: root)
+        XCTAssertTrue(
+            lines.contains { $0.contains("复制") && $0.contains(paths.coreBinary.path) },
+            "日志里要能看到 Core 可执行文件写到了哪里：\(lines)"
+        )
+        XCTAssertTrue(
+            lines.contains { $0.contains("写入 launchd 配置") && $0.contains(paths.corePlist.path) },
+            "日志里要能看到 plist 写到了哪里：\(lines)"
+        )
+        XCTAssertTrue(lines.contains { $0.contains("写入命令行入口") && $0.contains(paths.cliShim.path) })
+    }
 }

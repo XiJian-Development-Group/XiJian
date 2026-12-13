@@ -90,7 +90,7 @@ def test_ws_first_frame_auth(app, token):
         ws = create_connection(
             f"ws://127.0.0.1:{port}/v1/ws",
             subprotocols=["xijian.v1"],
-            timeout=5,
+            timeout=10,
         )
         try:
             hello = json.loads(ws.recv())
@@ -102,6 +102,62 @@ def test_ws_first_frame_auth(app, token):
             ws.close()
     finally:
         server.shutdown()
+
+
+def test_ws_authenticated_connection_receives_published_events(app, token):
+    """Only authenticated connections join the broadcast table.
+    (只有认证成功的连接才加入广播表。)
+    """
+    import threading
+
+    from werkzeug.serving import make_server
+    from websocket import create_connection
+
+    from xijian_api.routes.ws_routes import publish_event
+
+    server = make_server("127.0.0.1", 0, app, threaded=True)
+    port = server.server_port
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        ws = create_connection(
+            f"ws://127.0.0.1:{port}/v1/ws",
+            subprotocols=["xijian.v1", f"bearer-{token}"],
+            timeout=5,
+        )
+        try:
+            assert json.loads(ws.recv())["type"] == "hello"
+            assert json.loads(ws.recv())["type"] == "auth.ok"
+            publish_event("world.environment.changed", {"weather": "clear"})
+            event = json.loads(ws.recv())
+            assert event["type"] == "world.environment.changed"
+            assert event["data"]["weather"] == "clear"
+        finally:
+            ws.close()
+    finally:
+        server.shutdown()
+
+
+def test_ws_unauthenticated_subscribers_are_not_broadcast_to():
+    """未认证连接不接收世界/角色事件。
+    (Unauthenticated connections must not receive world/character events.)
+    """
+    from xijian_api.routes import ws_routes
+
+    sent: list[str] = []
+
+    class FakeWS:
+        def send(self, body: str) -> None:
+            sent.append(body)
+
+    sub = ws_routes._Subscriber(FakeWS())
+    ws_routes._register(sub)
+    try:
+        ws_routes.publish_event("world.environment.changed", {"weather": "rain"})
+        assert sent == []
+    finally:
+        sub.alive = False
+        ws_routes._unregister(sub)
 
 
 def test_ws_hello_server_version_matches_root(app, token):

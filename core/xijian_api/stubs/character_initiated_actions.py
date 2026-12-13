@@ -31,11 +31,13 @@ A7 主动发起聊天/通话：角色在后台运行时按条件**主动**给用
 
 from __future__ import annotations
 
+import concurrent.futures
 import logging
 import os
+import re
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from xijian_api.stubs import state
 from xijian_api.utils.ids import gen_initiated_action_id
@@ -54,6 +56,16 @@ KIND_MESSAGE = "message"
 KIND_VOICE_CALL = "voice_call"
 
 ALL_KINDS: tuple[str, ...] = (KIND_MESSAGE, KIND_VOICE_CALL)
+
+#: 主动消息的正文由模型生成；设为 0 时退回上下文模板（测试/离线）。
+_LLM_ENV_FLAG = "XIJIAN_INITIATED_LLM"
+_MAX_LLM_PER_SCAN = 3
+_MODEL_TIMEOUT_SECONDS = 12.0
+_SYSTEM_PROMPT = (
+    "你就是这个角色本人，不是助手，也不是在扮演。你正在主动联系一个你在意的人。"
+    "只输出你要发出去的那一句话，不要解释，不要加引号，不要写动作或旁白，"
+    "不要提到自己是 AI 或语言模型。"
+)
 
 #: Action status machine (spec §A7 user_response mirrors this).
 STATUS_PENDING = "pending"
@@ -429,34 +441,247 @@ def _character_eligible(character_id: str, cfg: dict, now: float) -> tuple[bool,
     return True, "eligible"
 
 
-def scan_for_actions(now: float | None = None) -> list[dict]:
+def _llm_enabled() -> bool:
+    """Whether proactive messages should be model-generated."""
+    raw = os.environ.get(_LLM_ENV_FLAG)
+    if raw is None:
+        return True
+    return raw.strip().lower() not in {"0", "false", "off", "no"}
+
+
+def _season_label(season: Any) -> str:
+    return {
+        "spring": "春天",
+        "summer": "夏天",
+        "autumn": "秋天",
+        "winter": "冬天",
+    }.get(str(season or ""), str(season or "春天"))
+
+
+def _clock_label(minutes: Any) -> str:
+    try:
+        total = int(float(minutes or 0)) % 1440
+    except (TypeError, ValueError):
+        total = 0
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def _world_snippet(character: dict) -> str:
+    """One sentence describing where the character is right now."""
+    world_id = character.get("assigned_world")
+    if not world_id:
+        return ""
+    try:
+        from xijian_api.stubs import world_environment as env_stub
+        from xijian_api.stubs import worlds as worlds_stub
+
+        world = worlds_stub.get(world_id) or {}
+        env = env_stub.get(world_id) or {}
+    except Exception:  # noqa: BLE001
+        return ""
+    name = world.get("name") or "当前世界"
+    weather = env.get("weather") or "clear"
+    return (
+        f"你在「{name}」，现在是第 {env.get('day') or 1} 天，"
+        f"{_season_label(env.get('season'))}，{_clock_label(env.get('time_of_day'))}，"
+        f"天气 {weather}。"
+    )
+
+
+def _memory_snippet(character_id: str) -> str:
+    """A compact list of the most recent memories, newest first."""
+    try:
+        from xijian_api.stubs import memory as memory_stub
+
+        entries = memory_stub.list_all(character_id=character_id, include_private=True)
+    except Exception:  # noqa: BLE001
+        return ""
+    entries = sorted(
+        entries,
+        key=lambda item: float(item.get("created_at") or 0),
+        reverse=True,
+    )[:5]
+    lines = []
+    for entry in entries:
+        content = str(entry.get("content") or "").strip()
+        if content:
+            lines.append(f"- {content[:120]}")
+    return "\n".join(lines)
+
+
+def _style_snippet(character_id: str, character: dict) -> str:
+    """The character's own voice: language_style plus the reviewed style profile."""
+    parts = []
+    language_style = str(character.get("language_style") or "").strip()
+    if language_style:
+        parts.append(language_style)
+    try:
+        from xijian_api.stubs import dialogue_style as style_stub
+
+        profile = style_stub.get_profile(character_id) or {}
+        if profile.get("enabled") and profile.get("style_doc"):
+            parts.append(str(profile["style_doc"])[:600])
+    except Exception:  # noqa: BLE001
+        pass
+    return "\n".join(parts)
+
+
+def _build_messages(character_id: str, kind: str) -> list[dict] | None:
+    """Assemble the persona + memory + world prompt for one proactive message."""
+    try:
+        from xijian_api.stubs import characters as characters_stub
+
+        character = characters_stub.get(character_id)
+    except Exception:  # noqa: BLE001
+        character = None
+    if not character:
+        return None
+    name = str(character.get("name") or "角色")
+    persona = str(character.get("persona_doc") or character.get("description") or "").strip()
+    style = _style_snippet(character_id, character)
+    world = _world_snippet(character)
+    memories = _memory_snippet(character_id)
+    lines = [f"你的名字：{name}"]
+    if persona:
+        lines.append(f"你的人设：{persona[:800]}")
+    if style:
+        lines.append(f"你说话的样子：{style[:600]}")
+    if world:
+        lines.append(world)
+    if memories:
+        lines.append("你最近记得的事：\n" + memories)
+    if kind == KIND_VOICE_CALL:
+        lines.append(
+            "你要主动发起一次语音通话。写接通后你说的第一句话，一到两句，"
+            "结合上面的时间和记忆，不要每次都只是问候。"
+        )
+    else:
+        lines.append(
+            "你要主动给对方发一条消息。一到两句，二十到六十个字，"
+            "结合上面的时间和记忆，不要每次都只是问候，不要重复上一次说过的话。"
+        )
+    return [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def _clean_message(text: str) -> str:
+    """Strip quotes, labels and line breaks the model sometimes adds."""
+    body = " ".join(str(text or "").split())
+    body = re.sub(r"^(消息|回复|我说|角色)\s*[:：]\s*", "", body)
+    while len(body) >= 2 and body[0] in "\"“”「」'‘’" and body[-1] in "\"“”「」'‘’":
+        body = body[1:-1].strip()
+    if any(marker in body for marker in ("作为AI", "作为 AI", "语言模型")):
+        return ""
+    return body[:120].strip()
+
+
+def _fallback_message(kind: str) -> str:
+    """Contextual fallback used only when no model is available."""
+    if kind == KIND_VOICE_CALL:
+        return "现在方便说几句话吗？"
+    return "忙完了吗？想听听你今天过得怎么样。"
+
+
+def _default_complete(messages: list[dict]) -> str:
+    """Ask the chat stub for one completion (plain path, no recall injection)."""
+    from xijian_api.stubs import chat as chat_stub
+
+    response = chat_stub.complete(messages, max_tokens=160, temperature=0.9)
+    if isinstance(response, tuple):
+        return ""
+    try:
+        return response["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
+def _call_model(
+    messages: list[dict],
+    complete: Callable[[list[dict]], str] | None,
+) -> str:
+    """Run one model round-trip under a hard timeout."""
+    invoke = complete if complete is not None else _default_complete
+    pool = concurrent.futures.ThreadPoolExecutor(
+        max_workers=1, thread_name_prefix="xijian-initiated"
+    )
+    future = pool.submit(invoke, messages)
+    try:
+        return future.result(timeout=_MODEL_TIMEOUT_SECONDS) or ""
+    except concurrent.futures.TimeoutError:
+        future.cancel()
+        _LOGGER.warning("initiated message model call timed out")
+        return ""
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.warning("initiated message model call failed: %s", exc)
+        return ""
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _generate_message(
+    character_id: str,
+    kind: str,
+    complete: Callable[[list[dict]], str] | None = None,
+) -> str:
+    """Generate one proactive message from persona, memory and world state."""
+    messages = _build_messages(character_id, kind)
+    if not messages:
+        return ""
+    text = _clean_message(_call_model(messages, complete))
+    if not text:
+        _LOGGER.info("initiated message generation returned empty for %s", character_id)
+    return text
+
+
+def scan_for_actions(now: float | None = None, complete: Callable[[list[dict]], str] | None = None) -> list[dict]:
     """Scan every character and create actions for eligible ones.
 
     参考 stubs/character_state.py 的 tick 线程模式 —— 本函数是
     定时扫描的"一轮"；:func:`start_tick` 按固定间隔调用它。
 
     返回本轮创建的动作记录列表（空列表 = 本轮无合格角色）。
+
+    The message body is generated by the model from the character's
+    persona, recent memories and world state (design §A7), not a fixed
+    template. ``complete`` is injectable for tests; production uses the
+    chat stub. A hard cap keeps one slow tick from calling the model for
+    every character at once.
+    消息正文由模型结合人设、最近记忆和世界状态生成（设计 §A7），不是
+    固定模板。``complete`` 供测试注入；生产走聊天存根。每轮有硬上限，
+    避免一次 tick 为所有角色串行调用模型。
     """
     timestamp = _now_or(now)
     created: list[dict] = []
     try:
         from xijian_api.stubs import characters as characters_stub
-        character_ids = [c.get("id") for c in characters_stub.list_all()]
+        character_ids = [c.get("id") for c in characters_stub.list_all() if c.get("id")]
     except Exception:  # noqa: BLE001
         character_ids = []
+    llm_enabled = _llm_enabled()
+    llm_budget = _MAX_LLM_PER_SCAN
     for character_id in character_ids:
         cfg = get_character_config(character_id)
         eligible, _reason = _character_eligible(character_id, cfg, timestamp)
         if not eligible:
             continue
-        payload: dict[str, Any] = {}
-        if cfg.get("kind") == KIND_VOICE_CALL:
-            payload = {"offer": "voice_call", "message": "想和你说说话"}
+        kind = cfg.get("kind", KIND_MESSAGE)
+        if llm_enabled and llm_budget > 0:
+            message = _generate_message(character_id, kind, complete)
+            llm_budget -= 1
         else:
-            payload = {"message": "在吗？想和你聊聊。"}
+            message = _fallback_message(kind)
+        if not message:
+            message = _fallback_message(kind)
+        payload: dict[str, Any] = {}
+        if kind == KIND_VOICE_CALL:
+            payload = {"offer": "voice_call", "message": message}
+        else:
+            payload = {"message": message}
         record = create_action(
             character_id=character_id,
-            kind=cfg.get("kind", KIND_MESSAGE),
+            kind=kind,
             payload=payload,
             now=timestamp,
         )

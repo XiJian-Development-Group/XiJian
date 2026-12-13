@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import mimetypes
 import os
 import shutil
 import tempfile
@@ -44,6 +46,29 @@ def _stream_to_bytes(source) -> bytes:
             os.unlink(tmp_path)
         except OSError:
             pass
+
+
+def _extract_pdf_text(payload: bytes) -> str:
+    """Extract the first pages of a PDF as plain text.
+
+    提取 PDF 前几页的纯文本。没有安装 pypdf 时返回空串，上传本身不受影响。
+    """
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return ""
+    try:
+        reader = PdfReader(io.BytesIO(payload))
+        chunks: list[str] = []
+        for page in reader.pages[:20]:
+            text = (page.extract_text() or "").strip()
+            if text:
+                chunks.append(text)
+            if sum(len(chunk) for chunk in chunks) >= 12000:
+                break
+        return "\n\n".join(chunks)[:12000]
+    except Exception:  # noqa: BLE001 — 损坏的 PDF 不阻断上传
+        return ""
 
 
 @bp.post("/v1/files")
@@ -109,6 +134,16 @@ def upload_file():
     file_id = gen_file_id()
     record = files_stub.persist(file_id, payload, purpose=purpose, filename=filename)
     record["created_at"] = now_ts()
+    content_type = mimetypes.guess_type(filename)[0] or (
+        request.mimetype if request.files else ""
+    )
+    record["content_type"] = content_type
+    # PDF 在上传时抽一份文本，聊天请求里作为文本上下文带上；
+    # 图片不需要抽文本，前端会以 image_url 内容片段发给多模态模型。
+    if content_type == "application/pdf" or filename.lower().endswith(".pdf"):
+        excerpt = _extract_pdf_text(payload)
+        if excerpt:
+            record["text_excerpt"] = excerpt
     response = jsonify(
         {
             "id": record["id"],
@@ -117,6 +152,8 @@ def upload_file():
             "created_at": record["created_at"],
             "filename": record["filename"],
             "purpose": record["purpose"],
+            "content_type": record.get("content_type", ""),
+            **({"text_excerpt": record["text_excerpt"]} if record.get("text_excerpt") else {}),
         }
     )
     response.status_code = 201

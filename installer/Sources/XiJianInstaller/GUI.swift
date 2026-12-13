@@ -13,6 +13,14 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
     private var installButton: NSButton!
     private var uninstallButton: NSButton!
     private var openButton: NSButton!
+    private var logPathLabel: NSTextField!
+    /// 进度条只前进不后退：重试时停在失败的位置，日志说明正在重试。
+    private var installFloor = 0.0
+    private let logTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
 
     private let paths = InstallPaths()
     private lazy var payload: URL = {
@@ -22,9 +30,16 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Payload")
     }()
 
+    private var installerLogURL: URL {
+        paths.logs.appendingPathComponent("installer.log")
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         buildWindow()
+        loadExistingLog()
+        appendLog("—— 安装器启动 ——")
+        appendLog("安装日志同时写入 \(installerLogURL.path)")
         refreshStatus()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -112,7 +127,25 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         logView.isEditable = false
         logView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         logView.textContainerInset = NSSize(width: 6, height: 6)
+        // NSTextView 作为 NSScrollView 的 documentView 必须有初始 frame，
+        // 并且跟随滚动视图宽度；否则日志区是空白的，只有一条边框。
+        logView.frame = NSRect(x: 0, y: 0, width: 700, height: 300)
+        logView.autoresizingMask = [.width]
+        logView.isVerticallyResizable = true
+        logView.isHorizontallyResizable = false
+        logView.minSize = NSSize(width: 0, height: 0)
+        logView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        logView.textContainer?.widthTracksTextView = true
+        logView.textContainer?.heightTracksTextView = false
+        logView.textContainer?.containerSize = NSSize(width: 700, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = logView
+
+        logPathLabel = NSTextField(labelWithString: "安装日志同时写入 \(installerLogURL.path)")
+        logPathLabel.font = .systemFont(ofSize: 10.5)
+        logPathLabel.textColor = .tertiaryLabelColor
+        logPathLabel.lineBreakMode = .byTruncatingMiddle
+        logPathLabel.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(logPathLabel)
 
         let buttons = NSStackView(views: [installButton, uninstallButton, openButton])
         buttons.orientation = .horizontal
@@ -140,7 +173,11 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
             scroll.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 12),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
+            scroll.bottomAnchor.constraint(equalTo: logPathLabel.topAnchor, constant: -6),
+
+            logPathLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            logPathLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            logPathLabel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8),
         ])
 
         window.contentView = content
@@ -158,10 +195,42 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
     }
 
     private func appendLog(_ line: String) {
+        let stamped = "\(logTimeFormatter.string(from: Date())) \(line)"
+        writeLogLine(stamped)
         DispatchQueue.main.async {
-            self.logView.string += line + "\n"
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: NSColor.labelColor,
+            ]
+            self.logView.textStorage?.append(
+                NSAttributedString(string: stamped + "\n", attributes: attributes)
+            )
             self.logView.scrollToEndOfDocument(nil)
         }
+    }
+
+    /// 把日志追加到磁盘文件；UI 空白或窗口被关掉时，文件仍然留下完整记录。
+    private func writeLogLine(_ line: String) {
+        let fileManager = FileManager.default
+        try? fileManager.createDirectory(
+            at: installerLogURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        if !fileManager.fileExists(atPath: installerLogURL.path) {
+            fileManager.createFile(atPath: installerLogURL.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: installerLogURL) else { return }
+        defer { try? handle.close() }
+        handle.seekToEndOfFile()
+        handle.write(Data((line + "\n").utf8))
+    }
+
+    /// 打开窗口时先显示上一次会话的日志尾巴，用户能看到上次做到哪一步。
+    private func loadExistingLog() {
+        guard let content = try? String(contentsOf: installerLogURL, encoding: .utf8) else { return }
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: false).suffix(300)
+        logView.string = lines.joined(separator: "\n") + "\n"
+        logView.scrollToEndOfDocument(nil)
     }
 
     private func setBusy(_ busy: Bool) {
@@ -169,6 +238,7 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
         uninstallButton.isEnabled = !busy
         openButton.isEnabled = !busy
         if busy {
+            installFloor = 0
             stepBar.progress = 0
             stepBar.currentStage = nil
             stepLabel.stringValue = ""
@@ -176,17 +246,28 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
     }
 
     private func reportProgress(_ value: Double, _ stage: InstallStage) {
+        let previous = installFloor
+        let shown = max(value, previous)
+        installFloor = shown
+        let retrying = value + 0.0001 < previous
         DispatchQueue.main.async {
-            self.stepBar.progress = value
+            self.stepBar.progress = shown
             self.stepBar.currentStage = stage
-            self.statusLabel.stringValue = stage == .done ? "安装完成" : "正在安装"
-            self.stepLabel.stringValue = "第 \(stage.number)/\(InstallStage.total) 步 · \(stage.title) · \(Int(value * 100))%"
+            self.statusLabel.stringValue = stage == .done ? "安装完成" : (retrying ? "正在安装 · 重试中" : "正在安装")
+            if retrying {
+                self.stepLabel.stringValue = "正在重试 · 重新执行「\(stage.title)」· 进度保持在 \(Int(shown * 100))%"
+            } else {
+                self.stepLabel.stringValue = "第 \(stage.number)/\(InstallStage.total) 步 · \(stage.title) · \(Int(shown * 100))%"
+            }
         }
     }
 
     @objc private func installTapped() {
         setBusy(true)
         appendLog("—— 开始安装 ——")
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
+        appendLog("安装器版本：\(version)")
+        appendLog("安装包：\(payload.path)")
         let installer = Installer(
             paths: paths,
             payload: payload,
@@ -200,6 +281,7 @@ final class InstallerWindowController: NSObject, NSApplicationDelegate {
                 self.appendLog("安装完成")
             } catch {
                 self.appendLog("安装失败：\(error.localizedDescription)")
+                self.appendLog("完整日志：\(self.installerLogURL.path)")
             }
             DispatchQueue.main.async {
                 self.setBusy(false)
