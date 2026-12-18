@@ -155,6 +155,65 @@ def tick_world(world_id: str, *, now: float | None = None) -> dict[str, Any] | N
     return summary
 
 
+def advance_world(world_id: str, minutes: float, *, now: float | None = None) -> dict[str, Any] | None:
+    """Advance a world's logical clock by an explicit number of world minutes.
+
+    Unlike ``tick_world`` this does not depend on wall-clock elapsed time, so
+    an agent can make a character sleep through the night, skip a journey, or
+    pull the clock back for a flashback. Crossing midnight rolls the day and
+    season exactly like a normal tick, and an observable change broadcasts
+    ``world.environment.changed``. Returns ``None`` when the world is missing.
+
+    按显式世界分钟数推进逻辑时钟，不依赖墙钟间隔；角色可用它过夜、赶路或
+    回放闪回。跨日与季节轮换沿用普通 tick 的规则，可观察变化照常广播。
+    world 不存在时返回 ``None``。
+    """
+    try:
+        delta = float(minutes)
+    except (TypeError, ValueError):
+        raise ValueError("minutes must be a number") from None
+    if not math.isfinite(delta):
+        raise ValueError("minutes must be finite")
+    with world_environment.state_lock():
+        world = state.worlds.get(world_id)
+        if world is None:
+            return None
+        record = world_environment.ensure_environment(world_id)
+        before = world_environment.environment_payload(record)
+        timestamp = float(now) if now is not None else float(now_ts())
+        accumulated = float(record.get("clock_fraction_minutes") or 0.0) + delta
+        whole_minutes = math.floor(accumulated)
+        fraction = accumulated - whole_minutes
+        day = int(record.get("day") or world_environment.DEFAULT_DAY)
+        total = int(record.get("time_of_day") or 0) + whole_minutes
+        gained_days, remainder = divmod(total, MINUTES_PER_DAY)
+        new_day = day + gained_days
+        if new_day < 1:
+            raise ValueError("cannot advance before day 1")
+        if whole_minutes:
+            record["day"] = new_day
+            record["season"] = world_environment.season_for_day(new_day)
+            record["time_of_day"] = remainder
+            record["clock_fraction_minutes"] = fraction
+            record["light_level"] = world_environment._light_from_time(remainder)
+            record["updated_at"] = int(timestamp)
+        record["last_clock_tick_at"] = timestamp
+        state.world_environment[world_id] = record
+        changed = whole_minutes != 0 and world_environment.environment_payload(record) != before
+        summary = {
+            "world_id": world_id,
+            "advanced": whole_minutes != 0,
+            "minutes_delta": delta,
+            "time_of_day": record.get("time_of_day"),
+            "day": record.get("day"),
+            "season": record.get("season"),
+            "paused": bool(record.get("paused")),
+        }
+    if changed:
+        world_environment.publish_environment_changed(world_id, record)
+    return summary
+
+
 def tick_all(*, now: float | None = None) -> list[dict[str, Any]]:
     """Tick every world once; return the per-world summaries.
     对每个世界 tick 一次；返回逐世界摘要。

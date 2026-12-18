@@ -179,6 +179,16 @@ def _add_common_headers(response):
     在 ``response`` 上打上标准响应标头。
     """
     response.headers.setdefault("X-XiJian-API-Version", API_VERSION)
+    # 舞台页运行在 opaque origin 的 sandbox iframe 里，跨域读舞台数据必须
+    # 显式允许；这里只用于带 Authorization 头（不带 cookie）的 fetch，不能用
+    # cookie 凭证，因此不会给浏览器会话带来跨站写能力。
+    if request.headers.get("Origin") == "null" and (
+        request.path.startswith("/v1/") or request.path.startswith("/assets/") or request.path == "/stage"
+    ):
+        response.headers.setdefault("Access-Control-Allow-Origin", "*")
+        response.headers.setdefault("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        response.headers.setdefault("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        response.headers.add("Vary", "Origin")
     # Echo back request / trace ids so clients can correlate.
     # 回显请求/追踪 ID，以便客户端可以关联。
     request_id = getattr(g, "request_id", None)

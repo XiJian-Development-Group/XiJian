@@ -46,6 +46,7 @@ REPO_ROOT = os.path.dirname(DEVKIT_DIR)     # .../XiJian
 datas = [
     (os.path.join(DEVKIT_DIR, "ui"), "devkit/ui"),
     (os.path.join(REPO_ROOT, "Config", "Config.json"), "Config"),
+    (os.path.join(REPO_ROOT, "integrations", "hermes", "memory", "xijian"), "integrations/hermes/memory/xijian"),
 ]
 binaries = []
 hiddenimports = []

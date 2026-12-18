@@ -142,6 +142,7 @@ def reset_for_testing() -> None:
 #: 不需要任何凭据即可访问的路径：外壳本身与静态资源不含用户数据。
 _PUBLIC_PATHS = {
     "/",
+    "/stage",
     "/favicon.ico",
     "/manifest.webmanifest",
     "/apple-touch-icon.png",
@@ -268,6 +269,22 @@ def wants_html() -> bool:
     """
     raw = request.headers.get("Accept", "")
     return "text/html" in raw and "application/json" not in raw
+
+
+@webui_bp.get("/stage")
+def stage_page() -> Response:
+    """Standalone 3D stage shell embedded by the Hermes desktop plugin.
+
+    由 Hermes 桌面插件嵌入的独立 3D 舞台外壳；本身不含用户数据，认证由
+    舞台页用一次性票据换到的短时只读 token 完成。
+    """
+    root = webui_dir()
+    if root is None or not (root / "stage.html").is_file():
+        return Response("舞台页缺失", status=404, mimetype="text/plain; charset=utf-8")
+    html = (root / "stage.html").read_text(encoding="utf-8")
+    response = make_response(Response(html, mimetype="text/html"))
+    response.headers.update(_NO_STORE)
+    return response
 
 
 @webui_bp.get("/help.html")

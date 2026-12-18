@@ -142,6 +142,12 @@ from devkit.world_editor import (
     restore_world_doc_version as _we_restore_doc_version,
     extract_world_doc_keywords as _we_extract_keywords,
 )
+from devkit.hermes_integration import (
+    build_soul as _hi_build_soul,
+    create_character_profile as _hi_create_profile,
+    install_memory_plugin as _hi_install_plugin,
+    list_profiles as _hi_list_profiles,
+)
 from devkit.model_viewer import (
     list_models as _mv_list,
     register_model as _mv_register,
@@ -2210,6 +2216,54 @@ class DevKitApi:
         if not isinstance(context, str) or not context.strip():
             raise DevKitError(400, "上下文不能为空", code="empty_context")
         return _aa_suggest_questions(self._work_dir(), context)
+
+    # --- Hermes Agent integration ---------------------------------------
+
+    @_serialize_call
+    def hermes_status(self, hermes_home: Any = None) -> dict[str, Any]:
+        home = hermes_home if isinstance(hermes_home, str) and hermes_home.strip() else None
+        return _hi_list_profiles(home)
+
+    @_serialize_call
+    def hermes_preview_soul(self, char_id: Any = None) -> dict[str, Any]:
+        if not isinstance(char_id, str) or not char_id:
+            raise DevKitError(400, "角色 ID 不能为空", code="missing_char_id")
+        character = _ce_get(self._work_dir(), char_id)
+        if not character:
+            raise DevKitError(404, f"角色 {char_id} 不存在", code="character_not_found")
+        world_id = str(character.get("assigned_world") or "")
+        return {"char_id": char_id, "soul": _hi_build_soul(character, world_id=world_id)}
+
+    @_serialize_call
+    def hermes_create_profile(
+        self,
+        char_id: Any = None,
+        core_url: Any = None,
+        core_token: Any = None,
+        profile_name: Any = None,
+        hermes_home: Any = None,
+        overwrite: Any = False,
+    ) -> dict[str, Any]:
+        if not isinstance(char_id, str) or not char_id:
+            raise DevKitError(400, "角色 ID 不能为空", code="missing_char_id")
+        url = core_url.strip() if isinstance(core_url, str) and core_url.strip() else "http://127.0.0.1:18500"
+        token = core_token if isinstance(core_token, str) else ""
+        home = hermes_home if isinstance(hermes_home, str) and hermes_home.strip() else None
+        pname = profile_name if isinstance(profile_name, str) and profile_name.strip() else None
+        return _hi_create_profile(
+            self._work_dir(),
+            char_id,
+            hermes_home=home,
+            core_url=url,
+            core_token=token,
+            profile_name=pname,
+            overwrite=bool(overwrite),
+        )
+
+    @_serialize_call
+    def hermes_install_plugin(self, hermes_home: Any = None) -> dict[str, Any]:
+        home = hermes_home if isinstance(hermes_home, str) and hermes_home.strip() else None
+        return _hi_install_plugin(home)
 
     # --- helpers not exposed via js_api --------------------------------
 

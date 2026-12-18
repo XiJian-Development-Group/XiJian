@@ -1,0 +1,4 @@
+name: xijian
+version: 0.1.0
+description: "隙间 Core 记忆 Provider：按角色读写长期/短期记忆，召回注入 Hermes 对话。"
+kind: standalone

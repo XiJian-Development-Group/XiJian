@@ -635,6 +635,57 @@ const callApi = async (method, ...args) => {
     setStatus("#char-status", "已导出并跳转到创作提交", "ok");
   };
 
+  const onHermesPreview = async () => {
+    if (!_selectedCharId) { toast("请先选择角色", "warn"); return; }
+    const resp = await callApi("hermes_preview_soul", _selectedCharId);
+    if (!resp.ok) { setStatus("#hermes-status", `预览失败：${resp.message}`, "err"); return; }
+    $("#hermes-soul-preview").value = resp.data.soul || "";
+    setStatus("#hermes-status", "SOUL 已生成，确认后点「创建 Hermes Profile」", "ok");
+  };
+
+  const onHermesCreate = async () => {
+    if (!_selectedCharId) { toast("请先选择角色", "warn"); return; }
+    const coreUrl = $("#hermes-core-url").value.trim() || "http://127.0.0.1:18500";
+    const coreToken = $("#hermes-core-token").value.trim();
+    if (!coreToken) { setStatus("#hermes-status", "请填写 Core Access Token，它会被写入 profile 的 .env", "err"); return; }
+    setStatus("#hermes-status", "正在创建 Hermes profile…", "idle");
+    const resp = await callApi(
+      "hermes_create_profile",
+      _selectedCharId,
+      coreUrl,
+      coreToken,
+      $("#hermes-profile-name").value.trim(),
+      null,
+      $("#hermes-overwrite").value === "true",
+    );
+    if (!resp.ok) { setStatus("#hermes-status", `创建失败：${resp.message}`, "err"); return; }
+    const data = resp.data || {};
+    $("#hermes-soul-preview").value = "";
+    setStatus("#hermes-status", `已创建 ${data.profile_name}：SOUL、记忆 Provider、MCP 与桌面插件均已写入`, "ok");
+    await refreshHermesStatus();
+  };
+
+  const refreshHermesStatus = async () => {
+    const resp = await callApi("hermes_status");
+    const box = $("#hermes-status-text");
+    if (!resp.ok) { if (box) box.textContent = `读取失败：${resp.message}`; return; }
+    const data = resp.data || {};
+    const lines = [
+      `Hermes 目录：${data.hermes_home}${data.exists ? "" : "（不存在，首次创建 profile 时会自动建立）"}`,
+      `hermes 命令：${data.hermes_binary || "未在 PATH 中找到（DevKit 只写 profile 文件）"}`,
+      `隙间记忆插件：${data.memory_plugin_installed ? "已安装" : "未安装（创建 profile 时会自动装入）"}`,
+      `隙间桌面插件：${data.desktop_plugin_installed ? "已安装（Hermes 侧栏「隙间」页面）" : "未安装（创建 profile 时会自动装入）"}`,
+    ];
+    const profiles = data.profiles || [];
+    if (!profiles.length) lines.push("Profiles：暂无");
+    for (const p of profiles) {
+      lines.push(
+        `Profile ${p.name}${p.xijian ? ` → ${p.character_name || p.character_id}` : "（非隙间角色）"} | SOUL:${p.has_soul ? "有" : "无"} 插件:${p.has_plugin ? "有" : "无"}`
+      );
+    }
+    if (box) box.textContent = lines.join("\n");
+  };
+
   const onCharImportPersona = async () => {
     // 直接选择 .md 文件，不强制要求先选角色
     // 若当前编辑器有选中角色，直接导入到该角色；否则提示用户先选择/创建角色
@@ -2647,6 +2698,9 @@ const callApi = async (method, ...args) => {
     on("#char-save-btn", "click", onCharSave);
     on("#char-delete-btn", "click", onCharDelete);
     on("#char-export-btn", "click", onCharExport);
+    on("#hermes-preview-btn", "click", onHermesPreview);
+    on("#hermes-create-btn", "click", onHermesCreate);
+    on("#hermes-status-btn", "click", refreshHermesStatus);
     on("#char-import-persona-btn", "click", onCharImportPersona);
     on("#char-persona-template-btn", "click", onCharPersonaTemplate);
     on("#char-persona-template-apply-btn", "click", onCharPersonaTemplateApply);

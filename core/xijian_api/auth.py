@@ -52,12 +52,26 @@ _LOGGER = get_logger()
 # 模块级单例（DESIGN §4.2）。由 ``setup_token`` 初始化。
 _TOKEN: str | None = None
 
-#: 浏览器 WebSocket 用的短时票据。浏览器不能给 WS 请求加 Authorization 头，
-#: 所以先用 cookie 换一张 60 秒的票，再把票放进子协议里。
-#: Short-lived tickets for browser WebSockets, which cannot set headers.
+#: WebSocket tickets / WebSocket 票据。
 _WS_TICKETS: dict[str, float] = {}
 _WS_TICKET_TTL = 60.0
 _ws_ticket_lock = threading.Lock()
+
+#: Stage frame tickets and short-lived read tokens.
+#: 桌面插件舞台页使用的一次性票据与只读短令牌。
+#: 舞台页运行在 opaque origin 的 sandbox iframe 里，读不到 cookie 与 localStorage，
+#: 因此插件后端用主 token 换一张票据，舞台页启动时再换成短时只读 token。
+_STAGE_TICKETS: dict[str, float] = {}
+_STAGE_TOKENS: dict[str, float] = {}
+_STAGE_TICKET_TTL = 60.0
+_STAGE_TOKEN_TTL = 3600.0
+_STAGE_READ_PREFIXES: tuple[str, ...] = (
+    "/v1/xijian/characters",
+    "/v1/xijian/worlds",
+    "/v1/files/",
+    "/v1/xijian/web/ping",
+)
+_stage_lock = threading.Lock()
 
 
 def get_token() -> str | None:
@@ -228,6 +242,68 @@ def reset_ws_tickets_for_testing() -> None:
         _WS_TICKETS.clear()
 
 
+def _prune_stage_locked(now: float) -> None:
+    for key in [k for k, exp in _STAGE_TICKETS.items() if exp <= now]:
+        _STAGE_TICKETS.pop(key, None)
+    for key in [k for k, exp in _STAGE_TOKENS.items() if exp <= now]:
+        _STAGE_TOKENS.pop(key, None)
+
+
+def issue_stage_ticket() -> str:
+    """Issue a one-time desktop stage ticket valid for 60 seconds.
+
+    签发一张一次性桌面舞台票据（60 秒内有效）。
+    """
+    ticket = secrets.token_urlsafe(32)
+    now = time.time()
+    with _stage_lock:
+        _prune_stage_locked(now)
+        if len(_STAGE_TICKETS) >= 64:
+            # Keep the map bounded; drop the oldest expiry first.
+            for key in sorted(_STAGE_TICKETS, key=lambda item: _STAGE_TICKETS[item])[:32]:
+                _STAGE_TICKETS.pop(key, None)
+        _STAGE_TICKETS[ticket] = now + _STAGE_TICKET_TTL
+    return ticket
+
+
+def exchange_stage_ticket(ticket: str) -> str | None:
+    """Consume a stage ticket and return a short-lived read token.
+
+    消费舞台票据并返回短时只读令牌；票据无效或过期时返回 ``None``。
+    """
+    if not isinstance(ticket, str) or not ticket:
+        return None
+    now = time.time()
+    with _stage_lock:
+        _prune_stage_locked(now)
+        expires = _STAGE_TICKETS.pop(ticket, None)
+        if expires is None or expires <= now:
+            return None
+        token = secrets.token_urlsafe(32)
+        _STAGE_TOKENS[token] = now + _STAGE_TOKEN_TTL
+        return token
+
+
+def verify_stage_token(presented: str) -> bool:
+    """Return whether ``presented`` is a live stage read token.
+
+    判断传入值是否是仍然有效的舞台只读令牌。
+    """
+    if not isinstance(presented, str) or not presented:
+        return False
+    now = time.time()
+    with _stage_lock:
+        _prune_stage_locked(now)
+        expires = _STAGE_TOKENS.get(presented)
+        return expires is not None and expires > now
+
+
+def reset_stage_tokens_for_testing() -> None:
+    with _stage_lock:
+        _STAGE_TICKETS.clear()
+        _STAGE_TOKENS.clear()
+
+
 def reset_for_testing() -> None:
     """Reset the module-level token (used by tests).
 
@@ -266,6 +342,41 @@ def _is_ws_endpoint() -> bool:
     return request.path == "/v1/ws"
 
 
+def _is_stage_exchange() -> bool:
+    """The one-time ticket exchange is the only unauthenticated API POST.
+
+    一次性票据兑换是唯一不需要 Bearer 的 API POST，由路由自己校验票据。
+    """
+    return request.path == "/v1/xijian/plugin/stage-ticket/exchange" and request.method == "POST"
+
+
+def _is_stage_preflight() -> bool:
+    """Allow CORS preflight from the opaque-origin stage frame.
+
+    允许 opaque origin 舞台页发出的 CORS 预检。
+    """
+    return (
+        request.method == "OPTIONS"
+        and request.path.startswith("/v1/")
+        and request.headers.get("Origin") == "null"
+    )
+
+
+def _stage_token_allows_request() -> bool:
+    """Stage tokens are read-only and limited to stage data routes.
+
+    舞台令牌只读，且只能访问舞台需要的数据路由。
+    """
+    if request.method not in {"GET", "HEAD"}:
+        return False
+    path = request.path
+    for prefix in _STAGE_READ_PREFIXES:
+        base = prefix.rstrip("/")
+        if path == base or path.startswith(base + "/"):
+            return True
+    return False
+
+
 def verify_bearer() -> str:
     """Validate the request's ``Authorization`` header.
 
@@ -281,7 +392,7 @@ def verify_bearer() -> str:
 
     ``/healthz`` 端点始终通过——它是在任何令牌可用之前运行的握手探测。
     """
-    if _is_healthz() or _is_ws_endpoint():
+    if _is_healthz() or _is_ws_endpoint() or _is_stage_exchange() or _is_stage_preflight():
         return _TOKEN or ""
 
     # The WebUI shell and its static assets carry no user data; the
@@ -312,6 +423,10 @@ def verify_bearer() -> str:
         raise AuthError("missing bearer token")
     presented = header[len("Bearer ") :].strip()
     if not constant_time_eq(presented, _TOKEN):
+        if verify_stage_token(presented) and _stage_token_allows_request():
+            g.stage_session = True
+            g.bearer_token = presented
+            return presented
         raise AuthError("invalid bearer token")
     # Stash the token on ``g`` so downstream code can reuse it.
     # 将令牌存储在 ``g`` 上，以便下游代码可以重复使用。
@@ -350,4 +465,8 @@ __all__ = [
     "require_bearer",
     "issue_ws_ticket",
     "verify_ws_ticket",
+    "issue_stage_ticket",
+    "exchange_stage_ticket",
+    "verify_stage_token",
+    "reset_stage_tokens_for_testing",
 ]

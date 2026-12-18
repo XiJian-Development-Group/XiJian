@@ -71,6 +71,7 @@ ACTIONS: frozenset[str] = frozenset(
         "npc_resume",
         "tier_change",
         "environment_update",
+        "event_fire",
     }
 )
 
@@ -79,7 +80,7 @@ ACTIONS: frozenset[str] = frozenset(
 #: anything outside this set is logged as a warning at write time.
 #: 有效的 ``actor`` 值。为前向兼容接受其他字符串（未来的 B/C 章节
 #: 可能引入新代理类型），但集合外的值在写入时记录警告。
-ACTORS: frozenset[str] = frozenset({"user", "system", "scheduler", "overload"})
+ACTORS: frozenset[str] = frozenset({"user", "system", "scheduler", "overload", "character", "agent"})
 
 
 def _now_or(value: float | None) -> float:

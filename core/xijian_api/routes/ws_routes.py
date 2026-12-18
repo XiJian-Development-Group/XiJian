@@ -150,6 +150,9 @@ def _check_bearer_header() -> bool:
             continue
         if auth.constant_time_eq(presented, expected):
             return True
+        # 舞台页的短时只读 token / stage read token
+        if auth.verify_stage_token(presented):
+            return True
         # 浏览器不能给 WS 请求加 Authorization 头，改用短时票据。
         if auth.verify_ws_ticket(presented):
             return True
@@ -220,6 +223,7 @@ def ws_endpoint(ws):
                 accepted = bool(presented) and (
                     auth.constant_time_eq(presented or "", auth.get_token() or "")
                     or auth.verify_ws_ticket(presented or "")
+                    or auth.verify_stage_token(presented or "")
                 )
                 if msg.get("type") == "auth" and accepted:
                     sub.authed = True

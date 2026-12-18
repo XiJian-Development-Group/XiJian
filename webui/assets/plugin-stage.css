@@ -1,0 +1,201 @@
+/* 隙间舞台页 — 嵌在 Hermes 桌面插件里的独立 3D 舞台 */
+
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #0d1018;
+  color: #f2eee7;
+}
+
+.stage-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 30% 20%, #22283a 0%, #0d1018 62%);
+}
+
+.stage-mount {
+  position: absolute;
+  inset: 0;
+}
+
+.stage-hud {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.stage-hud-top { top: 16px; }
+
+.stage-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 62%;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(12, 15, 24, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+.stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e7b45a;
+  box-shadow: 0 0 8px rgba(231, 180, 90, 0.6);
+  flex: none;
+}
+
+.stage-root[data-state="live"] .stage-dot {
+  background: #7bd7a0;
+  box-shadow: 0 0 8px rgba(123, 215, 160, 0.65);
+}
+
+.stage-root[data-state="error"] .stage-dot {
+  background: #e47a72;
+  box-shadow: 0 0 8px rgba(228, 122, 114, 0.65);
+}
+
+.stage-character {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-world {
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(12, 15, 24, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(244, 240, 232, 0.86);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.stage-status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 78%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(12, 15, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(242, 238, 231, 0.86);
+  font-size: 13px;
+  text-align: center;
+  transition: opacity 0.35s ease;
+}
+
+.stage-root[data-state="ready"] .stage-status,
+.stage-root[data-state="live"] .stage-status {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stage-error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 76%;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(35, 19, 22, 0.86);
+  border: 1px solid rgba(228, 122, 114, 0.32);
+  color: #f4d4d0;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.stage-error[hidden] { display: none; }
+
+.stage-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 40px));
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: rgba(10, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  text-align: center;
+  line-height: 1.55;
+}
+
+.stage-caption[hidden] { display: none; }
+
+.stage-caption-speaker {
+  display: block;
+  margin-bottom: 3px;
+  color: rgba(244, 214, 172, 0.92);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.stage-caption-text {
+  color: rgba(250, 247, 241, 0.96);
+  font-size: 15px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.call-stage-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 35% 25%, #2c3350, #0d1018 70%);
+}
+
+.call-stage-fallback-glow {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(111, 159, 255, 0.24), transparent 68%);
+  filter: blur(12px);
+}
+
+.call-stage-fallback-copy {
+  position: relative;
+  color: rgba(242, 238, 231, 0.8);
+  font-size: 14px;
+}
+
+.call-stage-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

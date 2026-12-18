@@ -2021,3 +2021,80 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - 安装器 GUI 的日志区没有在真实窗口里截图核对；AppKit 的文本视图已补 frame，但窗口布局仍需星实际打开安装器确认。
 - 真实模型下的主动消息、真实 PDF/图片的多模态请求、真实麦克风 STT/TTS 没有跑通；当前验证的是无模型时的降级路径。
 - 安装器首次启动超过 90 秒的极端情况仍未覆盖。
+
+## 2026-12-14 · 通话 3D 卧室细化，Hermes 插件化方案
+
+### 改动
+
+- `webui/assets/stage/call-stage.js`：新增程序化环境贴图（`PMREMGenerator`）与墙面/布料颗粒 bump；补踢脚线、顶角线、左墙门与门套、窗台、窗帘杆、床尾毯、被面褶皱、吊灯、床头柜台灯底座；书桌加台灯、笔记本、笔、杯子，椅子补五星脚与滚轮；绿植改叶片网格并补土面；家具下加软接触阴影，补光与雾化浮尘收束到窗口附近。浮尘、灯罩亮度、笔电屏幕亮度和月光光晕都调低。
+- 修了绿植的坐标 bug：`plant.add(mesh).position.set(0, 0.21, 0)` 里 `Object3D.add()` 返回父级，原本改的是 `plant` 的坐标，花盆单体留在原点，结果是房间正中出现一个空盆、绿植悬空。现在 `plant.position` 与 `plantPot.position` 分开设置。
+- 删掉窗口半透明光柱与玻璃叠层：在真实相机下分别呈现为大块半透明矩形和灰色斜片，影响窗景与地毯。
+- 无模型时隐藏站台光环，默认画面就是卧室。
+- 新增 `webui/tests/call-stage-scene.test.mjs`：静态断言环境贴图、接触阴影、绿植坐标写法、已删除的半透明面片、桌面细节标记。
+- 新增 `docs/hermes-plugin-migration.md`：插件化结论、五个系统的落位、目标结构、分期、风险。
+- 插件化调研结论：桌面插件走 `$HERMES_HOME/desktop-plugins/<id>/plugin.js` 与 `SandboxedFrame`；`SandboxedFrame` 是 opaque origin，没有 `allow-same-origin`；记忆 Provider 是 `$HERMES_HOME/plugins/<name>/` 的 `MemoryProvider`，同一时间只能启用一个外部 Provider；`hermes_cli/memory_provider_migration.py` 只处理内置 Provider 转同名目录插件，不提供通用记忆导出导入；人设用 `profiles.create` 的 `soul` 字段，未查到运行时激活 profile 的 gateway RPC；DevKit 仍可从 `DevKitApi` 映射成 HTTP 桥。
+
+### 验证
+
+- `node --test webui/tests/` 176 passed / 1 skipped（新增 5 条）；`node --check webui/assets/stage/call-stage.js` 通过。
+- 本机隔离 Core（18682，源文件模式）用 headless Chromium 打开通话页，页面无 pageerror；隐藏 UI 后截取 canvas 用视觉检查确认：没有空站台、没有漂浮花盆、没有大块半透明面片，床、书桌、椅子、绿植、门、踢脚线与地毯位置正常。
+
+### 未验证
+
+- 真实 VRM 模型加载进新房间后的遮挡与相机距离没有验证。
+- 未在 8GB 机器上量帧率；新增了环境贴图、接触阴影与粒子，实际 GPU 开销需真机确认。
+- 插件形态只写了设计方案，没有创建 `~/.hermes/desktop-plugins/xijian/` 或 `~/.hermes/plugins/xijian/`，也没有在 Hermes 里加载测试。
+
+## 2026-12-18 · 混合架构第 1 批：世界影响 MCP 工具、隙间记忆 Provider、DevKit Hermes profile
+
+### 改动
+
+- 世界模拟（Core 保留，不交给插件）：
+  - `world_clock.advance_world(world_id, minutes)` 新增按显式世界分钟推进逻辑时钟的能力，支持过夜、赶路、时间跳跃与闪回，跨午夜滚动日期并重算季节，变化照常广播 `world.environment.changed`。
+  - `world_audit` 新增 `character` / `agent` actor 与 `event_fire` action，角色发起的改动能按角色 ID 归因。
+  - MCP 工具从 12 个世界增补到 17 个：新增 `world_patch_environment`、`world_advance_time`、`world_adjust_economy`、`world_emit_event`、`world_move_character`；`world_move_character` 把位置写入世界的 `character_locations` 并记入审计日志。
+- 记忆 Provider：`integrations/hermes/memory/xijian/` 实现 `XijianMemoryProvider`，通过 Core 的 `/v1/xijian/memory/*` 读写同一份角色记忆（不另建一份存储）；提供 `xijian_memory_search` / `xijian_memory_add` 两个工具、每轮 `prefetch` 召回与 `sync_turn` 回合写入；token 从 profile `.env` 或配置读取，4 秒超时，失败不阻塞对话。
+- DevKit：新增 `devkit/hermes_integration.py` 与 `DevKitApi` 的 `hermes_status` / `hermes_preview_soul` / `hermes_create_profile` / `hermes_install_plugin`；角色页新增「Hermes Agent 交付」卡片，可预览 SOUL、创建 profile、查看 profile 状态。创建 profile 时写 `SOUL.md`、复制根 config.yaml、写 `memory.provider: xijian`、`plugins.enabled` 含 `xijian`、`mcp_servers.xijian`（`Authorization: Bearer ${XIJIAN_CORE_TOKEN}`）、把 token 写进 profile `.env`（0600）并装入记忆插件。
+- `devkit/requirements.txt` 加 `PyYAML`，`devkit/xijian-devkit.spec` 把记忆插件目录打进包中。
+
+### 验证
+
+- Core：`tests/test_world_influence_mcp.py` 9 passed；全量 2807 passed / 2 skipped。
+- DevKit：`tests/test_hermes_integration.py` 4 passed（覆盖 SOUL、配置合并、token 不落 config、插件复制、非隙间 profile 不覆盖）；全量 211 passed。
+- WebUI：`node --test webui/tests/` 176 passed / 1 skipped；`node --check` 通过。
+- Docker Hermes v0.21.6（`nousresearch/hermes-agent:latest`，独立临时容器 `/tmp/xyhome`，不碰本机 `~/.hermes`）：
+  - 用 DevKit 生成的 profile 执行 `hermes -p <profile> memory status`，显示 `Provider: xijian`、`Plugin: installed ✓`、`Status: available ✓`；`xijian` 在 Installed plugins 里标为 active。
+  - `hermes -p <profile> mcp test xijian` 连接 `http://host.docker.internal:18684/v1/mcp` 成功，发现 96 个工具（含 `mcp__xijian__world_patch_environment` 等新工具）。
+  - 用一个本地假 OpenAI 服务（返回 `tool_call` 调用 `mcp__xijian__world_patch_environment`）跑真实 `hermes chat --oneshot`：Hermes 通过 `tool_call` 桥调用 MCP，Core 里世界天气从 `clear` 变为 `rain`，`env_meta` 写入测试标记；同一轮的 `[memory-context]` 里带回了先前写入的角色记忆。
+  - 直接加载 provider 在容器内调用 `xijian_memory_add` / `xijian_memory_search` / `prefetch` / `sync_turn`：写入、检索、召回文本与 `source=dialogue` 回合记录都落到 Core。
+  - 记忆 Provider 的插件清单 `kind` 最初写成 `memory`，Hermes 报 `unknown kind 'memory'`（有效值含 `standalone`），已改为 `standalone`。
+
+### 没做 / 未验证
+
+- 没有在真实 Hermes 桌面应用里加载桌面插件页；已用与 SDK 同名的假 SDK + Playwright 验证页面（路由、侧栏、舞台、世界操作、消息事件、字幕），并用 Docker Hermes 的 FastAPI TestClient 验证 `plugin_api.py` 的全部路由。
+- 没有做其他记忆 Provider 的迁移适配器（本轮只做 Provider 注册与读写）。
+- Hermes 的 `tool_search` 默认把 MCP 工具收进延迟工具集，模型直接点 `mcp__xijian__*` 名称会报不存在，必须先 `tool_search` / `tool_describe` 再 `tool_call`；SOUL 已写明这条路径，但在真实模型上的发现率未量。
+- Core 这边没有在打包后的安装器里重新跑世界模拟和 MCP 注册的实机链路；只在本机隔离 Core 与 Docker Hermes 上验证。
+
+## 2026-12-18 · 桌面插件页面（混合架构第 2 批）
+
+### 改动
+
+- Core 舞台页与票据：`webui/stage.html` + `assets/plugin-stage.{js,css}` 是 `SandboxedFrame` 里运行的独立舞台页：hash 里的一次性 ticket → `POST /v1/xijian/plugin/stage-ticket/exchange` 换 3600 秒只读 token（仅 GET/HEAD，限 `/v1/xijian/characters`、`/v1/xijian/worlds`、`/v1/files/`、`/v1/xijian/web/ping`）；拉角色 / 世界 / 环境 / 模型、`mountCallScene()`、WS 订阅 `world.environment.changed`（与现有环境合并，不整份覆盖）与主动消息、父子 `postMessage` 推字幕。`auth.py` 增加票据与只读令牌池（64 张、60 秒一次性、`reset_stage_tokens_for_testing`）；`middleware.py` 对 `Origin: null` 的 `/v1/`、`/assets/`、`/stage` 放 `Access-Control-Allow-Origin: *`（允许 Authorization，不带 cookie）。
+- 3D 环境联动：`call-stage.js` 新增 `setEnvironment(environment)`，按 `environmentProfile()` 的时段与天气缩放主光 / 环境光 / 补光 / 曝光和雾距，渲染循环按 0.08 插值；不重做几何，无模型时保留房间并隐藏空站台。
+- Hermes 桌面插件：`integrations/hermes/memory/xijian/desktop/plugin.js` 注册 `/xijian` 全页、侧栏「隙间」入口和 ⌘K 命令；页面左侧 `SandboxedFrame` 嵌 Core `/stage`，右侧世界模拟（天气、触发事件、快进 1 小时、暂停 / 继续）、角色记忆（加载 + 检索）、人设 profile 绑定、对话输入（`prompt.submit`，订阅 `message.start/delta/complete` 推字幕与口型）。`dashboard/plugin_api.py`（`/api/plugins/xijian`）提供 `status` / `catalog` / `world` / `memories` / `memory-search` / `stage-ticket` / `world-action`，统一从 Core discovery 或环境变量取地址与 token。
+- DevKit：创建 profile 时自动复制 `desktop/plugin.js` 到 `$HERMES_HOME/desktop-plugins/xijian/plugin.js`，状态接口返回 `desktop_plugin_installed` / `desktop_plugin_path`，角色页卡片多一行桌面插件状态。
+
+### 验证
+
+- Core：`tests/test_hermes_desktop_plugin.py` + `tests/test_plugin_stage.py` 11 passed；全量 2818 passed / 2 skipped（hnswlib 未安装）。
+- DevKit：`tests/test_hermes_integration.py` 4 passed；全量 211 passed。WebUI：`node --test webui/tests/` 184 tests / 183 passed / 1 skipped（WebGL 用例）。
+- 隔离 Core（18685，临时数据目录）+ 临时 fake Hermes SDK（React 18 + esbuild + 同路径 `/api/plugins/xijian` 代理）在 Playwright headless 里跑真实 `plugin.js`：`/xijian` 路由与侧栏注册成功；`SandboxedFrame` 载入 3D 房间；切换天气后舞台 `#stage-world` 从暴雨变雪；快进 1 小时生效；记忆检索命中「旧书店」；点发送记录 `prompt.submit`，派发 `message.delta` / `message.complete` 后舞台字幕显示「我在整理书架。」；1440×900 与 600×900 截图均无横向溢出，600 宽切单列。
+- `plugin_api.py` 在 Docker Hermes 0.21.6 容器里用 FastAPI `TestClient` 打真实隔离 Core：`status` / `catalog` / `world` / `memories` / `memory-search` / `stage-ticket`、`set_weather`、`advance_time`、`emit_event` 全部 200 并读回变化，未知 action 返回 400。
+- 真实 Hermes 桌面 Electron 应用内的加载没有验证：本机 `~/.hermes/hermes-agent` 没有 `node_modules` / Electron 依赖，Docker 镜像只有 CLI 与 gateway；页面契约按 `desktop-plugin-sdk.md` 对齐，需在桌面端实机确认。
+
+### 没做 / 未验证
+
+- 真实 Hermes 桌面 app 里的 `SandboxedFrame` 尺寸与插件页排版、真实模型下 `tool_search` → `tool_call` 的发现率。
+- 页面不直接提供世界时间倍率与写记忆表单，保持只读 + 少量常用操作。
+- 其他记忆 Provider 的迁移适配器、profile 运行时切换。

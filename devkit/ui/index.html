@@ -357,6 +357,48 @@
               <p id="char-status" class="status status--idle" role="status"></p>
             </div>
           </section>
+          <section class="card" id="hermes-card">
+            <header class="card__header">
+              <h2>Hermes Agent 交付</h2>
+              <p class="card__hint">把当前角色生成为 Hermes profile：写入 SOUL.md，安装隙间记忆 Provider，并注册隙间 MCP 工具，让对话、人设和工具调用由 Hermes Agent 运行。</p>
+            </header>
+            <div class="card__body">
+              <div class="grid grid--2">
+                <label class="field">
+                  <span class="field__label">隙间 Core 地址</span>
+                  <input id="hermes-core-url" class="field__input" type="text" value="http://127.0.0.1:18500" placeholder="http://127.0.0.1:18500" />
+                </label>
+                <label class="field">
+                  <span class="field__label">Core Access Token</span>
+                  <input id="hermes-core-token" class="field__input" type="password" placeholder="写入 profile .env 的 XIJIAN_CORE_TOKEN" autocomplete="off" />
+                </label>
+              </div>
+              <div class="grid grid--2">
+                <label class="field">
+                  <span class="field__label">Profile 名（可选）</span>
+                  <input id="hermes-profile-name" class="field__input" type="text" placeholder="留空则按角色 ID 生成 xijian-xxxx" />
+                </label>
+                <label class="field">
+                  <span class="field__label">覆盖已有 Profile</span>
+                  <select id="hermes-overwrite" class="field__input">
+                    <option value="false">否</option>
+                    <option value="true">是</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row row--gap">
+                <button id="hermes-preview-btn" class="btn btn--secondary" type="button">预览 SOUL</button>
+                <button id="hermes-create-btn" class="btn btn--primary" type="button">创建 Hermes Profile</button>
+                <button id="hermes-status-btn" class="btn btn--ghost" type="button">刷新 Hermes 状态</button>
+              </div>
+              <label class="field">
+                <span class="field__label">SOUL.md 预览</span>
+                <textarea id="hermes-soul-preview" class="field__input field__input--code" rows="10" readonly placeholder="选择角色后点「预览 SOUL」查看将写入 Hermes 的人设"></textarea>
+              </label>
+              <pre id="hermes-status-text" class="field__hint" style="white-space:pre-wrap; margin:0"></pre>
+              <p id="hermes-status" class="status status--idle" role="status"></p>
+            </div>
+          </section>
         </div>
       </section>
 

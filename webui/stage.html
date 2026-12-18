@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>隙间舞台</title>
+  <link rel="stylesheet" href="/assets/plugin-stage.css">
+</head>
+<body>
+  <main id="stage" class="stage-root" data-state="loading">
+    <div id="stage-mount" class="stage-mount" aria-hidden="true"></div>
+    <div class="stage-hud stage-hud-top">
+      <div class="stage-identity">
+        <span class="stage-dot" id="stage-dot"></span>
+        <span id="stage-character" class="stage-character">正在连接隙间…</span>
+      </div>
+      <div id="stage-world" class="stage-world" hidden></div>
+    </div>
+    <div id="stage-status" class="stage-status" role="status">正在连接隙间…</div>
+    <div id="stage-error" class="stage-error" hidden role="alert"></div>
+    <div id="stage-caption" class="stage-caption" hidden aria-live="polite">
+      <span id="stage-caption-speaker" class="stage-caption-speaker"></span>
+      <span id="stage-caption-text" class="stage-caption-text"></span>
+    </div>
+  </main>
+  <script type="module" src="/assets/plugin-stage.js"></script>
+</body>
+</html>

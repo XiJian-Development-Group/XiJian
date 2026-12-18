@@ -90,6 +90,7 @@ _OPTIONAL_ROUTE_MODULES: tuple[str, ...] = (
     "xijian_api.routes.xijian_packs",
     "xijian_api.routes.xijian_backends",
     "xijian_api.routes.xijian_core",
+    "xijian_api.routes.plugin_stage",
 )
 
 
