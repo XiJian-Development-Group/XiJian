@@ -1,3 +1,23 @@
+## XiJian v2.1.2 - Prerelease
+
+### 本次更新中做出了下列优化：
+
+- 3D 卧室场景增加环境贴图、颗粒质感、接触阴影与桌面物件，房间光照和雾距随世界时段与天气变化
+- Hermes 插件页在连接旧版 Core 时会明确提示需要安装的版本，不再只显示 404
+
+### 本次更新中添加了下列功能：
+
+- Hermes 桌面插件页面：侧栏「隙间」入口内嵌 3D 舞台，并提供世界模拟、角色记忆检索、人设 profile 与对话输入
+- 世界模型通过 MCP 新增环境、时间、经济、事件、角色位置五个工具
+- 隙间记忆 Provider 与 DevKit 的 Hermes profile 交付：可生成 SOUL、写入 MCP 配置和记忆 Provider 设置
+
+### 本次更新中修复了下列问题：
+
+- Hermes 插件页舞台启动失败 404：Core 缺少 `/v1/xijian/plugin/stage-ticket` 与 `/stage` 路由
+- 收件箱出现大量「Mock response from the mock chat backend」消息：主动消息生成现在检查聊天后端，没有可用模型时不生成；启动时自动清理历史 mock 和旧版固定占位消息
+
+---
+
 ## XiJian v2.1.1 - Prerelease
 
 ### 本次更新中做出了下列优化：

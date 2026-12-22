@@ -350,11 +350,19 @@ def stage_ticket(body: dict[str, Any]) -> dict[str, Any]:
     world_id = str(body.get("world_id") or "").strip()
     if not character_id or not world_id:
         raise HTTPException(status_code=400, detail="character_id 与 world_id 都不能为空")
-    issued = _core_request(
-        "POST",
-        "/v1/xijian/plugin/stage-ticket",
-        {"character_id": character_id, "world_id": world_id},
-    )
+    try:
+        issued = _core_request(
+            "POST",
+            "/v1/xijian/plugin/stage-ticket",
+            {"character_id": character_id, "world_id": world_id},
+        )
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(
+                status_code=503,
+                detail="当前运行的隙间 Core 版本较旧，缺少舞台接口；请安装 XiJian v2.1.2 或更高版本并重启 Core。",
+            ) from exc
+        raise
     core = _resolve_core()
     params = urllib.parse.urlencode({"ticket": issued.get("ticket", ""), "character": character_id, "world": world_id})
     return {

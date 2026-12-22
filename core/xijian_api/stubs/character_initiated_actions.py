@@ -57,7 +57,7 @@ KIND_VOICE_CALL = "voice_call"
 
 ALL_KINDS: tuple[str, ...] = (KIND_MESSAGE, KIND_VOICE_CALL)
 
-#: 主动消息的正文由模型生成；设为 0 时退回上下文模板（测试/离线）。
+#: 主动消息的正文由模型生成；设为 0 时退回固定占位文案（仅测试/离线）。
 _LLM_ENV_FLAG = "XIJIAN_INITIATED_LLM"
 _MAX_LLM_PER_SCAN = 3
 _MODEL_TIMEOUT_SECONDS = 12.0
@@ -65,6 +65,22 @@ _SYSTEM_PROMPT = (
     "你就是这个角色本人，不是助手，也不是在扮演。你正在主动联系一个你在意的人。"
     "只输出你要发出去的那一句话，不要解释，不要加引号，不要写动作或旁白，"
     "不要提到自己是 AI 或语言模型。"
+)
+
+#: 测试后端的输出标记；这类文本绝不能进入收件箱。
+_MOCK_MESSAGE_MARKERS = (
+    "[echo:",
+    "Mock response from the mock chat",
+    "This backend is intended for tests and local development only",
+)
+
+#: 旧版没有模型时的固定占位文案，启动时清理掉。
+_LEGACY_PLACEHOLDER_MESSAGES = frozenset(
+    {
+        "在吗？想和你聊聊。",
+        "忙完了吗？想听听你今天过得怎么样。",
+        "现在方便说几句话吗？",
+    }
 )
 
 #: Action status machine (spec §A7 user_response mirrors this).
@@ -566,12 +582,25 @@ def _build_messages(character_id: str, kind: str) -> list[dict] | None:
     ]
 
 
+def _is_mock_message(text: str) -> bool:
+    """Return whether ``text`` came from the mock chat backend.
+
+    判断文本是否来自 mock 聊天后端；这种输出不能写进收件箱。
+    """
+    value = " ".join(str(text or "").split())
+    if not value:
+        return False
+    return any(marker in value for marker in _MOCK_MESSAGE_MARKERS)
+
+
 def _clean_message(text: str) -> str:
     """Strip quotes, labels and line breaks the model sometimes adds."""
     body = " ".join(str(text or "").split())
     body = re.sub(r"^(消息|回复|我说|角色)\s*[:：]\s*", "", body)
     while len(body) >= 2 and body[0] in "\"“”「」'‘’" and body[-1] in "\"“”「」'‘’":
         body = body[1:-1].strip()
+    if _is_mock_message(body):
+        return ""
     if any(marker in body for marker in ("作为AI", "作为 AI", "语言模型")):
         return ""
     return body[:120].strip()
@@ -584,12 +613,51 @@ def _fallback_message(kind: str) -> str:
     return "忙完了吗？想听听你今天过得怎么样。"
 
 
+def _proactive_model_id(config: Any = None) -> str:
+    """Pick a real chat model for proactive generation.
+
+    优先已加载的非 mock 模型，其次第一个非 mock 模型；没有配置真实模型时
+    返回 ``stub-model`` 交给默认后端链，mock 后端会在 ``_default_complete``
+    里被拦下。
+    """
+    if config is not None:
+        try:
+            chat_models = config.models_of_type("chat")
+        except Exception:  # noqa: BLE001
+            chat_models = []
+        for entry in chat_models:
+            if (
+                getattr(entry, "loaded", False)
+                and getattr(entry, "backend", "") != "mock"
+            ):
+                return entry.id
+        for entry in chat_models:
+            if getattr(entry, "backend", "") != "mock":
+                return entry.id
+    return "stub-model"
+
+
 def _default_complete(messages: list[dict]) -> str:
     """Ask the chat stub for one completion (plain path, no recall injection)."""
+    from xijian_api import app as app_module
     from xijian_api.stubs import chat as chat_stub
 
-    response = chat_stub.complete(messages, max_tokens=160, temperature=0.9)
+    flask_app = getattr(app_module, "_VOICE_APP", None)
+    if flask_app is not None:
+        with flask_app.app_context():
+            config = flask_app.config.get("XIJIAN_CONFIG")
+            response = chat_stub.complete(
+                messages,
+                model=_proactive_model_id(config),
+                max_tokens=160,
+                temperature=0.9,
+            )
+    else:
+        response = chat_stub.complete(messages, max_tokens=160, temperature=0.9)
     if isinstance(response, tuple):
+        return ""
+    if isinstance(response, dict) and (response.get("xijian") or {}).get("backend") == "mock":
+        _LOGGER.debug("initiated message skipped: chat backend is mock")
         return ""
     try:
         return response["choices"][0]["message"]["content"] or ""
@@ -667,12 +735,18 @@ def scan_for_actions(now: float | None = None, complete: Callable[[list[dict]], 
         if not eligible:
             continue
         kind = cfg.get("kind", KIND_MESSAGE)
-        if llm_enabled and llm_budget > 0:
+        if llm_enabled:
+            if llm_budget <= 0:
+                continue
             message = _generate_message(character_id, kind, complete)
             llm_budget -= 1
+            if not message:
+                _LOGGER.debug(
+                    "initiated message skipped for %s: model returned no usable text",
+                    character_id,
+                )
+                continue
         else:
-            message = _fallback_message(kind)
-        if not message:
             message = _fallback_message(kind)
         payload: dict[str, Any] = {}
         if kind == KIND_VOICE_CALL:
@@ -783,6 +857,27 @@ def _now_or(value: float | None) -> float:
 # ---------------------------------------------------------------------------
 
 
+def purge_placeholder_actions() -> int:
+    """Remove historical mock / placeholder proactive actions.
+
+    清理历史遗留的 mock 后端输出与旧版固定占位主动消息，返回删除条数。
+    启动时调用；正常模型生成的待处理消息不受影响。
+    """
+    removed = 0
+    for action_id, record in list(state.character_initiated_actions.items()):
+        if not isinstance(record, dict):
+            continue
+        payload = record.get("payload")
+        message = payload.get("message") if isinstance(payload, dict) else ""
+        normalized = " ".join(str(message or "").split())
+        if _is_mock_message(normalized) or normalized in _LEGACY_PLACEHOLDER_MESSAGES:
+            state.character_initiated_actions.pop(action_id, None)
+            removed += 1
+    if removed:
+        _LOGGER.info("purged %d mock/placeholder initiated actions", removed)
+    return removed
+
+
 def seed_default() -> None:
     """Idempotent default-seed.
 
@@ -826,6 +921,8 @@ __all__ = [
     "create_action", "get_action", "list_actions", "respond",
     # Trigger
     "_character_eligible", "scan_for_actions",
+    # Cleanup
+    "purge_placeholder_actions",
     # Tick
     "start_tick", "stop_tick", "tick_status",
     # Lifecycle

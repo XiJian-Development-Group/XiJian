@@ -154,6 +154,17 @@ def create_app(*, testing: bool = False, config: Config | None = None) -> Flask:
 
     seed_all(seed_demo_data=config.features.seed_default_data)
 
+    # 清掉旧版 mock 后端写进收件箱的占位消息，避免升级后继续显示假消息。
+    # Remove historical mock/placeholder proactive actions on startup.
+    try:
+        from xijian_api.stubs import character_initiated_actions as initiated_stub
+
+        purged = initiated_stub.purge_placeholder_actions()
+        if purged:
+            _LOGGER.info("purged %d mock/placeholder initiated actions on startup", purged)
+    except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
+        _LOGGER.warning("purging placeholder initiated actions failed (non-fatal): %s", exc)
+
     # A5.3 — Apply the ``[snapshots]`` config section (R5) to the
     # runtime backup policy so operators' config.toml edits take
     # effect at startup.  Non-default values only; a missing/empty

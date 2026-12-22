@@ -218,6 +218,59 @@ class TestScan:
         assert mine[0]["payload"]["message"] == "外面下雨了，记得带伞。"
         assert any("Proactive Char" in m["content"] for m in seen)
 
+    def test_scan_skips_empty_and_mock_model_responses(self, monkeypatch, character):
+        """模型不可用或返回 mock 文本时，不能往收件箱写假消息。"""
+        monkeypatch.setenv("XIJIAN_INITIATED_LLM", "1")
+        monkeypatch.setattr(cia_stub, "_MAX_LLM_PER_SCAN", 100)
+        for index, reply in enumerate(
+            (
+                "",
+                "[echo: 测试] Mock response from the mock chat backen",
+                "Mock response from the mock chat backend. This backend is intended for tests.",
+            )
+        ):
+            created = cia_stub.scan_for_actions(
+                now=5000.0 + index, complete=lambda messages, value=reply: value
+            )
+            assert all(a["character_id"] != character for a in created)
+
+    def test_default_complete_treats_mock_backend_as_no_text(self, monkeypatch):
+        from xijian_api.stubs import chat as chat_stub
+
+        monkeypatch.setattr(
+            chat_stub,
+            "complete",
+            lambda *args, **kwargs: {
+                "choices": [{"message": {"content": "Mock response from the mock chat backend."}}],
+                "xijian": {"backend": "mock"},
+            },
+        )
+        assert cia_stub._default_complete([{"role": "user", "content": "hi"}]) == ""
+
+
+class TestPlaceholderCleanup:
+    def test_purge_removes_mock_and_legacy_placeholder_only(self, character):
+        mock = cia_stub.create_action(
+            character_id=character,
+            payload={"message": "[echo: 测试] Mock response from the mock chat backen"},
+            publish=False,
+        )
+        legacy = cia_stub.create_action(
+            character_id=character,
+            payload={"message": "在吗？想和你聊聊。"},
+            publish=False,
+        )
+        good = cia_stub.create_action(
+            character_id=character,
+            payload={"message": "今天路过旧书店，想起你说想看那本画册。"},
+            publish=False,
+        )
+        assert cia_stub.purge_placeholder_actions() == 2
+        remaining = {item["id"] for item in cia_stub.list_actions()}
+        assert mock["id"] not in remaining
+        assert legacy["id"] not in remaining
+        assert good["id"] in remaining
+
 
 # ---------------------------------------------------------------------------
 # Respond — AC-2 (declined → "理解" 记忆回写)

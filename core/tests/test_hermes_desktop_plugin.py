@@ -56,6 +56,7 @@ def test_dashboard_backend_manifest_and_router_exist():
     for route in ('@router.get("/status")', '@router.get("/catalog")', '@router.post("/stage-ticket")', '@router.post("/world-action")'):
         assert route in backend
     assert "__all__" in backend
+    assert "缺少舞台接口" in backend
     # 后端不直接 import 隙间仓库内部模块（它是自包含的 Hermes 插件包）。
     assert "from xijian_api" not in backend and "import xijian_api" not in backend
 

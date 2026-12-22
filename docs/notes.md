@@ -2098,3 +2098,28 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.skyc8266.xijian.core
 - 真实 Hermes 桌面 app 里的 `SandboxedFrame` 尺寸与插件页排版、真实模型下 `tool_search` → `tool_call` 的发现率。
 - 页面不直接提供世界时间倍率与写记忆表单，保持只读 + 少量常用操作。
 - 其他记忆 Provider 的迁移适配器、profile 运行时切换。
+
+## 2026-12-22 · v2.1.2：旧 Core 舞台 404 与收件箱 mock 主动消息
+
+### 症状与根因
+
+- Hermes 插件页打开后提示「舞台启动失败 404 route not found: /v1/xijian/plugin/stage-ticket」。已安装的 Core 二进制是 v2.1.1，早于桌面插件舞台接口；源码里新增的 `/v1/xijian/plugin/stage-ticket` 与 `/stage` 只在 v2.1.2 的构建产物里。
+- 收件箱积累 245 条待处理主动消息：225 条为 `[echo: …] Mock response from the mock chat backen…`，20 条为旧版固定占位「在吗？想和你聊聊。」。配置里的 chat 模型全部是 `backend = "mock"`，而主动消息生成用 `stub-model` 走默认后端链落到 mock；旧实现把模型输出直接写入 action，模型为空时还退回固定模板。
+
+### 改动
+
+- `character_initiated_actions`：模型返回 mock 后端标记、`[echo:` / `Mock response` / 测试后端文案或为空时跳过创建；`_default_complete` 在 Flask app context 内按配置选择非 mock 的 chat 模型，并检查 `xijian.backend == "mock"`；`scan_for_actions` 不再在模型失败时补固定模板（只有显式 `XIJIAN_INITIATED_LLM=0` 的测试/离线路径保留占位）。
+- `app.py` 启动时调用 `purge_placeholder_actions()`，删除历史 mock 输出与旧版固定占位 action。
+- `dashboard/plugin_api.py` 的 `/stage-ticket` 在 Core 返回 404 时改为提示「当前运行的隙间 Core 版本较旧，缺少舞台接口；请安装 XiJian v2.1.2 或更高版本并重启 Core」。
+- 版本同步到 v2.1.2（`Config/Config.json` → `core`、`release-notes.md`），插件清单版本升到 0.1.1。
+
+### 验证
+
+- Core 全量 2821 passed / 2 skipped；DevKit 211 passed；WebUI 184 tests / 183 passed / 1 skipped。
+- 复制现有 `xijian.db` 到临时数据目录后启动新 `create_app`：`store_character_initiated_actions` 从 245 条降到 0 条（日志 `purged 245 mock/placeholder initiated actions`）。
+- 构建并签名 v2.1.2 安装器：`installer/dist/隙间安装器.app` 签名校验通过；打包后的 `xijian-api` 在隔离端口 18687 启动，`/healthz` 200、`/stage` 200、`POST /v1/xijian/plugin/stage-ticket` 返回 401（路由存在，无凭据被拒）。安装包 `/tmp/xy-release-2.1.2/XiJian-2.1.2-installer.zip`（21 MB，sha256 `1e1bf72986c18c262aaecf18f0413e9ec58f226ece69e3b2916ed3acc15348b1`）。
+- 构建时 `.venv-rebuild` 指向已移除的 ServBay Python 3.13.18，改用 `/opt/homebrew/bin/python3.13` 加 `.venv-rebuild` 的 site-packages 跑 PyInstaller，其余签名与组装走原 `build-installer.sh`。
+
+### 未验证
+
+- 真实 Hermes 桌面应用里的插件页与安装器 GUI 更新流程未在本次会话点测；新 Core 安装后，收件箱清理会在首次启动时执行。
